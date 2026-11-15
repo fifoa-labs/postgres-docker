@@ -1,0 +1,48 @@
+name: Validate
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4; reviewed 2026-11-15
+        with:
+          persist-credentials: false
+      - run: make check
+  pull-request-image:
+    if: github.event_name == 'pull_request'
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: make build-postgres-18
+      - run: make test-postgres-18
+  full-image-matrix:
+    if: github.event_name == 'workflow_dispatch'
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [15, 16, 17, 18]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: make build-postgres-${{ matrix.major }}
+      - run: make test-postgres-${{ matrix.major }}
+# No registry credentials or automatic image publication. Releases are deliberate.
