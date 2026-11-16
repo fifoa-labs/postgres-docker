@@ -2,7 +2,8 @@
 
 Custom PostgreSQL images for FIFOA Labs, with a small, dependable maintenance
 interface and optional TimescaleDB. Source: `fifoa-labs/postgres-docker`.
-Images retain the `huydbui/postgres` registry namespace.
+Images use **`ghcr.io/fifoa-labs/postgres`** in GitHub Container Registry (GHCR),
+owned by the `fifoa-labs` organization.
 
 **Initial local development-image matrix passed; not yet a published release.**
 See the [validation record](docs/VALIDATION.md) for the eight PostgreSQL/platform
@@ -37,14 +38,33 @@ against the exact server headers, `pg_stat_statements`, `auto_explain`, and the
 maintenance tools. It does **not** include or initialize TimescaleDB, create
 application roles, or impose application tuning.
 
-Local builds use `huydbui/postgres:<version>-dev`. Approved releases use
-`huydbui/postgres:<version>` and a revision tag. Optional TimescaleDB releases
-use `huydbui/postgres:<version>-timescaledb`. There is no `-standard` suffix.
+Local builds use `ghcr.io/fifoa-labs/postgres:<version>-dev`. Approved releases use
+`ghcr.io/fifoa-labs/postgres:<version>` and a revision tag. Optional TimescaleDB releases
+use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard` suffix.
 
 **TimescaleDB builds are deliberately blocked in the current version matrix.**
 The upstream compatibility restriction must be resolved and tested before those
 variants are enabled. `make build-timescaledb-18` explains the block rather than
 building an unsupported image. See [TimescaleDB](docs/TIMESCALEDB.md).
+
+## Registry and authentication
+
+`versions.json` is the source of truth for the output repository. The same
+Makefile commands now use `ghcr.io/fifoa-labs/postgres` for local development tags,
+release candidates, digest verification and approved release tags. Explicit
+`IMAGE_REPOSITORY` overrides remain supported; unset an old shell override before
+using the default. Official `docker.io/postgres` base images are unchanged.
+
+Local builds do not require a GHCR login. Publishing and pulling private packages
+do: authenticate to `ghcr.io` with your GitHub username, not the organization name.
+See [GHCR access and first publication](docs/RELEASING.md#ghcr-access-and-first-publication)
+for token permissions, package access, login and candidate verification.
+
+Existing local image tags and running containers are not renamed automatically.
+Build the desired image again before using the new development tag. This change
+does not move or delete previously published images, change package visibility,
+or update application deployments. The initial validation matrix predates this
+registry change; it is not evidence of a successful GHCR push or pull.
 
 ## The four maintenance commands
 
@@ -104,7 +124,7 @@ For PostgreSQL 18, keep your established volume layout:
 ```yaml
 services:
   postgres:
-    image: huydbui/postgres:<approved-version-or-digest>
+    image: ghcr.io/fifoa-labs/postgres:<approved-tag>
     env_file:
       - ./.envs/.local/.postgres
     volumes:
@@ -130,7 +150,9 @@ volumes:
   local_postgres_data: {}
 ```
 
-This is a template: select a release only after validation/publication. Connection
+This is a template: select a release only after validation/publication. For an
+exact artifact use `ghcr.io/fifoa-labs/postgres@sha256:<verified-digest>` instead
+of a tag. Authenticate each pulling machine if the package is private. Connection
 limits, logging, timeouts, networks, healthcheck overrides, and backup scheduling
 remain application responsibilities. `pg_stat_statements` must be enabled per
 database with `CREATE EXTENSION pg_stat_statements` when needed.

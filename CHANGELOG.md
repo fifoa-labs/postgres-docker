@@ -56,3 +56,16 @@
 - Keep branch-neutral checks reusable in CI/main; extend the quality job accordingly.
 - Add real-Git and Make sequencing regressions plus mocked Compose failure/isolation
   coverage. Runtime image inputs, maintenance behavior and integration tests are unchanged.
+
+### Registry ownership
+
+- Default all new local images, candidates and releases to
+  `ghcr.io/fifoa-labs/postgres` under the GitHub organization.
+- Update image-name assertions, Compose test expectations, contributor rules,
+  README examples and release instructions. Preserve explicit registry overrides.
+- Document GHCR token permissions, private-package access, source-repository
+  linking and verification of newly published candidate digests.
+- Keep the original local matrix explicitly historical; do not relabel its results
+  as GHCR validation or reuse receipts from another repository.
+- Add registry-routing regressions without changing the Dockerfile, PostgreSQL
+  versions, backup/restore code, release guards or existing deployments.

@@ -185,7 +185,7 @@ class ComposeChecks(unittest.TestCase):
             self.assertEqual(command[command.index("--env-file") + 1], str(self.root / ".env.example"))
             self.assertEqual(command[command.index("--file") + 1], str(self.root / "compose.yaml"))
             self.assertEqual(env["ENV_FILE"], str(self.root / ".env.example"))
-            self.assertEqual(env["POSTGRES_IMAGE"], f"huydbui/postgres:{data['postgres'][str(major)]['version']}-dev")
+            self.assertEqual(env["POSTGRES_IMAGE"], f"ghcr.io/fifoa-labs/postgres:{data['postgres'][str(major)]['version']}-dev")
             expected = "/var/lib/postgresql" if major == 18 else "/var/lib/postgresql/data"
             self.assertEqual(env["POSTGRES_DATA_TARGET"], expected)
             self.assertEqual(env["BACKUP_BIND_DIR"], f"./data/backups/{major}-postgres")
