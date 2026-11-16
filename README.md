@@ -11,6 +11,26 @@ PostgreSQL/platform results and their evidence boundaries, and
 [image security](docs/SECURITY.md) for the startup-helper update and remaining
 security review. No running databases are changed by checking out this repository.
 
+## Publish images (simple workflow — pending PR #4 merge)
+
+After merging PR #4 and updating local `main`, use **one command**:
+
+```bash
+make publish-postgres-18  # PostgreSQL 18.7, 18 and latest
+make publish-postgres-16  # PostgreSQL 16.16 and 16
+make publish              # All supported majors (15, 16, 17, 18)
+```
+
+Each command builds AMD64 and ARM64 with the reviewed version matrix, runs
+repository checks and unit tests, pushes directly to GHCR stable tags, and
+inspects the resulting multiarchitecture manifest. It does **not** create RC
+tags, release identifiers or require confirmation flags. It does **not** run
+post-push per-architecture database integration tests or vulnerability scans;
+those are separate validation activities. Use `make build-postgres-18` for a
+local-only image. `make push` currently aliases image publishing, **not Git
+push**. Existing `:18.7`/`:18`/`:latest` tags were previously published; do
+not infer that 15–17 have been published yet.
+
 ## Start here
 
 Requirements: Python **3.11+**, Git, Make, and Docker with Compose v2 and Buildx.
@@ -44,8 +64,11 @@ AMD64/ARM64 downloads. Every image test checks its actual binary checksum and
 user-switching behavior before running the database suite. No application-specific
 behavior or additional runtime service is introduced. See [image security](docs/SECURITY.md).
 
-Local builds use `ghcr.io/fifoa-labs/postgres:<version>-dev`. Approved releases use
-`ghcr.io/fifoa-labs/postgres:<version>` and a revision tag. Optional TimescaleDB releases
+Local builds use `ghcr.io/fifoa-labs/postgres:<version>-dev`. Normal publishing
+uses `ghcr.io/fifoa-labs/postgres:<version>` and its major alias; PostgreSQL 18
+also updates `latest`. An earlier PostgreSQL 18.7 release has an immutable
+revision tag and an obsolete RC tag sharing its digest; do not delete that GHCR
+package version to remove the RC tag. Optional TimescaleDB releases
 use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard` suffix.
 A reviewed same-version rebuild can replace the normal `:18.7` tag; it gets a new
 digest and internal release receipt, not a new image family or PostgreSQL version.
@@ -57,9 +80,9 @@ building an unsupported image. See [TimescaleDB](docs/TIMESCALEDB.md).
 
 ## Registry and authentication
 
-`versions.json` is the source of truth for the output repository. The same
-Makefile commands now use `ghcr.io/fifoa-labs/postgres` for local development tags,
-release candidates, digest verification and approved release tags. Explicit
+`versions.json` is the source of truth for the output repository. The
+Makefile commands use `ghcr.io/fifoa-labs/postgres` for local development tags,
+optional legacy candidates, digest inspection and stable release tags. Explicit
 `IMAGE_REPOSITORY` overrides remain supported; unset an old shell override before
 using the default. Official `docker.io/postgres` base images are unchanged.
 
@@ -215,6 +238,8 @@ runs PostgreSQL 15-18 on AMD64 and ARM64. No workflow publishes images.
 Pull requests changing image inputs, tooling or tests additionally run that full
 native matrix through `.github/workflows/image-inputs.yml`.
 
-Publication is a separate, explicitly approved candidate -> verify -> promote
-process. Both architectures must be tested against the candidate's exact digest
-before release aliases move. See [Releasing](docs/RELEASING.md).
+The preferred publishing path is `make publish-postgres-<major>` or `make publish`
+after review and explicit maintainer approval. Legacy candidate/verify/promote
+commands remain available but are not required. Publishing verifies the registry
+manifest, not runtime behavior of each published architecture; see
+[Releasing](docs/RELEASING.md) and [Validation](docs/VALIDATION.md).

@@ -1,7 +1,7 @@
 # Development and testing
 
-Start with AGENTS.md. Develop on `feature/postgres-image-hardening` (or a later
-feature branch), review through a pull request, and merge only after validation.
+Start with AGENTS.md. Develop on a current feature branch (for this change,
+`fix/simple-push-no-rc`), review through a pull request, and merge only after validation.
 Do not bring source archives or historical implementation folders into this tree.
 
 ## Fast checks
@@ -87,8 +87,8 @@ The success banner explicitly says Docker integration tests were NOT run.
 
 GitHub's quality job runs the branch-neutral Git, fast-test and Compose targets;
 it fetches sufficient history for the merge-base check. Do not call `pre-push`
-from detached/main CI jobs or add branch-guard bypasses. Image integration and
-release-candidate verification remain separate gates.
+from detached/main CI jobs or add branch-guard bypasses. Image integration and published-digest verification are distinct from fast checks.
+The recommended publishing workflow does not use release candidates.
 
 References: [Git diff](https://git-scm.com/docs/git-diff),
 [Compose config](https://docs.docker.com/reference/cli/docker/compose/config/).
@@ -148,6 +148,19 @@ natively afterward if needed. For a full native matrix, run the GitHub Actions
 workflow manually. It uses `ubuntu-24.04` and `ubuntu-24.04-arm` for each major;
 organization runner availability/billing applies. No release is produced.
 
+## Publishing after review
+
+After PR #4 is merged and local `main` is updated, publish one major using
+`make publish-postgres-15`, `-16`, `-17` or `-18`; use `make publish` for all.
+`make push` remains a compatibility alias for image publishing, not Git pushing.
+These commands run checks/unit tests, build both platforms with provenance/SBOM,
+push stable tags, and inspect the registry manifest. They do not create RC tags,
+release receipts or revision tags. They do not run the real PostgreSQL integration
+suite on each published platform or perform a vulnerability scan. `make pre-push`
+is for feature branches and deliberately fails on `main`; use `make check` on
+`main`. A clean working tree is required for publishing. No command deploys or
+restarts an application database.
+
 ## Optional development stack
 
 Copy `.env.example` to `.env`, replace its password and use `make pg-up`.
@@ -177,4 +190,4 @@ assistant's environment. The maintainer subsequently reported successful local
 integration runs for all eight plain PostgreSQL version/platform combinations.
 See [Validation](VALIDATION.md) for the source checkpoint, CI evidence, limitations
 and remaining release gates. Local development-image passes do not substitute for
-verification of the exact release-candidate digest.
+verification of the exact published digest.

@@ -13,7 +13,9 @@ was not verified when this matrix was prepared. PostgreSQL 15 requires separate
 support validation; do not assume the newest TimescaleDB series supports it.
 
 For that reason every `timescaledb` entry in `versions.json` is null. Its build,
-test and release commands fail with the reason before invoking Docker. The plain
+test and release commands fail with the reason before invoking Docker.
+The simple `make publish` command publishes only plain PostgreSQL targets; it
+never attempts to bypass this TimescaleDB compatibility gate. The plain
 PostgreSQL builds remain independent. No source commit or package version has
 been invented to make this gate look complete.
 

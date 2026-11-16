@@ -27,7 +27,8 @@ wal2json source, optional TimescaleDB source, registry namespace and CPU matrix.
 Base references currently use exact patch/Bookworm tags; they can also carry a
 manifest-list digest. APT dependencies are not a historical package snapshot:
 these builds are traceable but are not advertised as bit-for-bit reproducible.
-Released artifacts should be consumed by digest or immutable revision tag.
+For reproducible deployments prefer a recorded digest; stable tags are movable.
+The new simple publishing path does not create revision tags.
 
 ## Maintenance implementation
 
@@ -94,7 +95,7 @@ postgres/Dockerfile             Shared image stages
 postgres/maintenance.py         Four production maintenance commands
 versions.json                  Build/version matrix
 Makefile                       Stable developer interface
-tools/images.py                Build, disposable tests, development and release gates
+tools/images.py                Local builds, disposable tests, direct stable publishing and legacy release gates
 tools/check.py                 Repository structure/syntax validation
 tools/pre_push.py              Read-only branch, Git patch and example Compose safeguards
 tests/test_*.py                 Fast regression tests; fake PostgreSQL subprocesses

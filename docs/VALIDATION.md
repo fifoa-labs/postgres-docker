@@ -1,4 +1,26 @@
-# Validation record — first implementation
+# Validation record — initial implementation and subsequent release work
+
+## Current checkpoint — November 15/16, 2026
+
+- PR #4 (`fix/simple-push-no-rc`) introduces simple direct stable publishing;
+  the maintainer reports `make test` passing **147 tests** and `make pre-push`
+  passing, including Compose checks for majors 15–18. This is local fast-test
+  evidence, not Docker integration or a registry publication.
+- PR #4 is open and unmerged at this checkpoint. No new 15.20, 16.16 or 17.12
+  stable GHCR publication is confirmed. A failed Fish/Python one-off command
+  did not publish images and should not be reused.
+- PostgreSQL 18.7 was previously promoted under `:18.7`, `:18`, `:latest`
+  and `:18.7-r20261115.6`, all referencing the tested index digest
+  `sha256:1c10fb4c1754b87956d8c619bad8a652147087747678f07fd3049e3b23f8c396`.
+  An obsolete RC tag shares that GHCR package version. Never delete that
+  version merely to remove its RC tag.
+- Earlier security comparison for PostgreSQL 18.7 reported 181 to 180 findings,
+  with `CVE-2026-61801` removed and no new findings. Other findings remain;
+  this is not a blanket security sign-off. Both architecture candidate tests
+  were reported passed before PG 18.7 promotion.
+- The new `publish` workflow runs unit checks and inspects the published
+  multiarchitecture index, but does **not** run published-digest database
+  integration tests or security scans. No application deployment is implied.
 
 ## Scope and evidence
 
@@ -95,8 +117,9 @@ are mutable. Record scans and verification against the actual candidate artifact
 Subsequent development uses `ghcr.io/fifoa-labs/postgres`, configured in
 `versions.json`. This changes output names, not PostgreSQL packages, maintenance
 behavior or backup formats. The eight passes above still describe their original
-artifacts, not published GHCR images. A new GHCR candidate needs its own build,
-registry authentication, read permissions, digest verification and release receipt.
+artifacts, not published GHCR images. A new simple GHCR publication needs its own build, registry authentication,
+read permissions and digest verification. Legacy candidates additionally need
+their own receipt.
 Do not transfer earlier candidate verification between repositories or edit old
 receipts to make them match. See [Releasing](RELEASING.md).
 

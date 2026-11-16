@@ -1,9 +1,38 @@
 # Release procedure
 
-A local build, a registry candidate, a release alias and a deployed database are
-four separate operations. None happens automatically as a side effect of another.
-The Makefile is the supported interface. Registry commands require an explicit
-confirmation, a release identifier, clean main and a commit matching GitHub main.
+## Simple publishing (recommended)
+
+`make build-postgres-18` remains a local-only build. Use
+`make publish-postgres-18` to build and publish that major. `make publish`
+publishes all four majors. `make push` remains a compatibility alias for image
+publishing, but `publish` is the recommended unambiguous name. Git pushes are
+separate and never performed by these image commands.
+
+
+From a clean checkout with Docker logged into GHCR, run `make publish` to build
+and publish all supported PostgreSQL majors (15, 16, 17, 18) for AMD64 and
+ARM64 directly to their stable version and major tags. `latest` is updated
+only for the default major (18). To publish one major, run
+`make publish-postgres-16`. No RC tags, release IDs, or confirmation flags are
+created or required. The command runs repository checks and unit tests before
+building and stops on failure. It inspects the resulting registry manifest,
+but does not replace per-architecture runtime integration testing or security
+review; run those separately when required. Stable tags are intentionally
+updated in place.
+
+The older candidate/verify/promote process below is retained for historical
+compatibility, not required for routine publishing. The simple publisher checks
+that the working tree is clean, but currently does not enforce `main` or equality
+with `origin/main`. Review the source branch before publishing. It inspects the
+published index, but does not test each published platform at runtime or scan
+for vulnerabilities. No application deployment occurs.
+
+
+A local development build, stable registry publication and deployment are
+distinct operations. The Makefile is the supported interface. Normal publishing
+uses `make publish-postgres-<major>` or `make publish`, with no release identifier,
+RC tag or confirmation flag. The older candidate/verify/promote workflow remains
+available for compatibility, but is not the recommended path.
 
 ## GHCR access and first publication
 
@@ -37,16 +66,16 @@ and inheritance. Public pulls do not require authentication; private pulls do.
 
 Before publication, unset any obsolete shell `IMAGE_REPOSITORY` override to use
 the matrix default, then inspect `make matrix`. An intentional override must be
-consistent for candidate, verify and promote. Authorization errors are not proof
+consistent throughout any legacy candidate, verify and promote sequence. Authorization errors are not proof
 that a tag is absent: resolve credentials/permissions rather than bypassing the
 existing no-overwrite guard.
 
 Changing the output repository does not rename running containers/local tags or
 move existing registry packages. Old release receipts belong to their original
 repository, commit and matrix; do not edit or reuse them for GHCR verification.
-Use a fresh release identifier after this change and preserve earlier receipts.
-Build/push a new GHCR candidate and verify its returned digest on both architectures
-before promotion or project testing. The previous development-image matrix is
+The simple publishing workflow does not need a release identifier or candidate.
+Preserve earlier receipts if using the legacy workflow; test any newly published
+digest on both architectures before treating it as fully integration-verified. The previous development-image matrix is
 not evidence of GHCR authentication, publication or pull permissions.
 
 ## Before a release
@@ -71,7 +100,7 @@ The builder asserts the actual server version, and the runtime records installed
 Debian packages in `/usr/local/share/postgres-tools-packages.txt`. Preserve the
 release receipt and BuildKit provenance/SBOM with the released image.
 
-## Candidate -> verify -> promote
+## Legacy candidate -> verify -> promote (optional; creates RC tags)
 
 The following is a procedure, NOT an instruction to publish the first batch now.
 Use a new `YYYYMMDD.N` identifier for every attempt that creates a new candidate.

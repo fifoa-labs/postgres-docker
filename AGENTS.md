@@ -12,6 +12,11 @@ implementations, reference directories, or compatibility frameworks. Maintenance
 commands are exactly `backup`, `backups`, `restore`, and `remove-old-backups`.
 No portable or parallel command families. Preserve `/backups`, `POSTGRES_*`
 connection settings, and simple `make build-postgres-15` through `-18` targets.
+Local `build-postgres-*` targets never publish; `make publish-postgres-<major>`
+builds and publishes one major, and `make publish` publishes all four. The
+publishing interface must remain one command, without RC tags, release IDs or
+confirmation flags. `make push` is currently a compatibility alias for image
+publication, not a Git push. Never silently redefine it as a Git operation.
 
 The default output repository is `ghcr.io/fifoa-labs/postgres`, owned by the
 GitHub organization. Keep image references and publishing docs aligned with
@@ -32,7 +37,9 @@ to it. `make check`, `make check-git-diff`, and `make check-compose` remain usab
 on main and detached CI checkouts; only `check-branch` rejects those contexts.
 Run `make build-postgres-18` then
 `make test-postgres-18` when Docker is available. Validate the complete major/CPU
-matrix before a release. Report separately which unit tests, image builds,
+matrix before a release; distinguish local integration results from checks of
+published digests. Direct stable publishing is intentionally simpler than the
+legacy candidate workflow and does not itself prove post-push runtime testing. Report separately which unit tests, image builds,
 integration tests, and architecture combinations actually ran. Never infer that
 an image is tested because a mocked subprocess test passed.
 
