@@ -1,8 +1,9 @@
 # Repository instructions
 
 Read this file first, then `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`,
-`docs/OPERATIONS.md`, and `docs/RELEASING.md`. Read `docs/TIMESCALEDB.md` before
-changing optional-extension behavior. `versions.json` is the build version source.
+`docs/OPERATIONS.md`, and `docs/RELEASING.md`. Read `docs/SECURITY.md` before
+changing image inputs or promoting a replacement build. Read `docs/TIMESCALEDB.md`
+before changing optional-extension behavior. `versions.json` is the build version source.
 
 ## Non-negotiable contracts
 

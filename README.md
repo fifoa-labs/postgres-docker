@@ -5,10 +5,11 @@ interface and optional TimescaleDB. Source: `fifoa-labs/postgres-docker`.
 Images use **`ghcr.io/fifoa-labs/postgres`** in GitHub Container Registry (GHCR),
 owned by the `fifoa-labs` organization.
 
-**Initial local development-image matrix passed; not yet a published release.**
-See the [validation record](docs/VALIDATION.md) for the eight PostgreSQL/platform
-results, their evidence, and the remaining release gates.
-No production images or running databases are changed by checking out this repository.
+**Functional verification and security/release approval are separate.**
+See the [validation record](docs/VALIDATION.md) for the initial eight
+PostgreSQL/platform results and their evidence boundaries, and
+[image security](docs/SECURITY.md) for the startup-helper update and remaining
+security review. No running databases are changed by checking out this repository.
 
 ## Start here
 
@@ -38,9 +39,16 @@ against the exact server headers, `pg_stat_statements`, `auto_explain`, and the
 maintenance tools. It does **not** include or initialize TimescaleDB, create
 application roles, or impose application tuning.
 
+The startup helper is independently pinned to official `gosu 1.20`, with verified
+AMD64/ARM64 downloads. Every image test checks its actual binary checksum and
+user-switching behavior before running the database suite. No application-specific
+behavior or additional runtime service is introduced. See [image security](docs/SECURITY.md).
+
 Local builds use `ghcr.io/fifoa-labs/postgres:<version>-dev`. Approved releases use
 `ghcr.io/fifoa-labs/postgres:<version>` and a revision tag. Optional TimescaleDB releases
 use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard` suffix.
+A reviewed same-version rebuild can replace the normal `:18.7` tag; it gets a new
+digest and internal release receipt, not a new image family or PostgreSQL version.
 
 **TimescaleDB builds are deliberately blocked in the current version matrix.**
 The upstream compatibility restriction must be resolved and tested before those
@@ -204,6 +212,8 @@ and [development standards](docs/DEVELOPMENT.md). GitHub Actions run branch-neut
 Git patch, fast-test and example Compose checks on pushes, plus a PostgreSQL 18
 container test on pull requests. A manual workflow
 runs PostgreSQL 15-18 on AMD64 and ARM64. No workflow publishes images.
+Pull requests changing image inputs, tooling or tests additionally run that full
+native matrix through `.github/workflows/image-inputs.yml`.
 
 Publication is a separate, explicitly approved candidate -> verify -> promote
 process. Both architectures must be tested against the candidate's exact digest
