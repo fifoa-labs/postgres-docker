@@ -31,6 +31,21 @@ TOC = """; Archive header
 """
 
 
+# Synthetic create-aware listing for a fresh database: the three internal
+# ENCODING/STDSTRINGS/SEARCHPATH items are not printed by ordinary --list.
+EMPTY_TOC = """;
+;     dbname: app
+;     TOC Entries: 4
+;     Format: CUSTOM
+; Selected TOC Entries:
+1; 1262 16384 DATABASE - app app_admin
+"""
+DATABASE_PROPERTIES_TOC = """2; 0 0 DATABASE PROPERTIES - app app_admin
+3; 0 0 COMMENT - DATABASE app app_admin
+4; 0 0 ACL - DATABASE app app_admin
+"""
+
+
 class FakePostgres:
     def __init__(self):
         self.calls = []
@@ -38,6 +53,7 @@ class FakePostgres:
         self.target = json.loads(json.dumps(TARGET))
         self.fail = None
         self.source_reads = 0
+        self.toc = TOC
         self.change_source = False
 
     def __call__(self, args, env, sql=None):
@@ -50,7 +66,15 @@ class FakePostgres:
             path = next(v.removeprefix("--file=") for v in args if v.startswith("--file="))
             Path(path).write_bytes(b"PGDMP\x01test-data-with-rows-and-schema")
         if args[0] == "pg_restore" and "--list" in args:
-            return TOC
+            # Match pg_restore: without --create, DATABASE and its properties
+            # are not selected. Do not use the production parser in this fake.
+            if "--create" in args:
+                return self.toc
+            hidden = (" DATABASE - ", " DATABASE PROPERTIES - ",
+                      " COMMENT - DATABASE ", " ACL - DATABASE ",
+                      " SECURITY LABEL - DATABASE ")
+            return "\n".join(line for line in self.toc.splitlines()
+                             if not any(value in line for value in hidden)) + "\n"
         if sql == m.SOURCE_SQL:
             self.source_reads += 1
             result = dict(self.source)
@@ -107,6 +131,69 @@ class MaintenanceTests(unittest.TestCase):
         self.assertNotIn("--no-owner", arguments)
         self.assertNotIn("--no-privileges", arguments)
         self.assertFalse(any("--jobs" in a for a in arguments))
+
+    def test_backup_validates_create_aware_toc_before_publication(self):
+        self.save()
+        commands = [args for args, _, _ in self.fake.calls
+                    if args[0] == "pg_restore" and "--list" in args]
+        self.assertEqual(len(commands), 1)
+        self.assertIn("--create", commands[0])
+
+    def test_backup_rejects_invalid_database_entries_before_publication(self):
+        for toc in (TOC.replace("DATABASE - app", "TABLE public app"),
+                    TOC + "8; 1262 999 DATABASE - other app_admin\n",
+                    TOC + "not a valid archive entry\n"):
+            with self.subTest(toc=toc):
+                self.fake.toc = toc
+                with self.assertRaises(m.MaintenanceError):
+                    self.save()
+                self.assertEqual(m.records(self.config), [])
+                self.assertEqual(list(self.root.glob(".backup-*")), [])
+                self.assertNotIn("Backup completed", self.stderr.getvalue())
+
+    def test_backup_accepts_database_only_archive(self):
+        self.fake.toc = EMPTY_TOC
+        self.assertTrue(self.save().exists())
+
+    def test_restore_accepts_database_without_user_objects(self):
+        for toc in (EMPTY_TOC, EMPTY_TOC + DATABASE_PROPERTIES_TOC):
+            with self.subTest(toc=toc):
+                self.fake.toc = toc
+                archive = self.save()
+                self.fake.calls.clear()
+                m.restore(self.config, archive.name, True, "app")
+                commands = [args for args, _, _ in self.fake.calls]
+                self.assertTrue(self.dropped())
+                restores = [args for args in commands if args[0] == "pg_restore"
+                            and "--exit-on-error" in args]
+                self.assertEqual(len(restores), 1)
+                self.assertIn("--create", restores[0])
+                self.assertFalse(any("objects.list" in a for args in commands for a in args))
+                self.assertTrue(archive.exists())
+
+    def test_restore_preflight_lists_and_decodes_with_create(self):
+        archive = self.save()
+        self.fake.calls.clear()
+        m.restore(self.config, archive.name, True, "app")
+        commands = [args for args, _, _ in self.fake.calls]
+        drop = next(i for i, args in enumerate(commands) if args[0] == "dropdb")
+        preflight = [args for args in commands[:drop] if args[0] == "pg_restore"
+                     and ("--list" in args or "--file=" + os.devnull in args)]
+        self.assertEqual(len(preflight), 2)
+        for args in preflight:
+            self.assertIn("--create", args)
+            self.assertFalse(any(a.startswith("--dbname") for a in args))
+
+    def test_restore_invalid_database_entries_never_drop(self):
+        archive = self.save()
+        for toc in (TOC.replace("DATABASE - app", "TABLE public app"),
+                    TOC + "8; 1262 999 DATABASE - other app_admin\n",
+                    TOC + "not a valid archive entry\n"):
+            with self.subTest(toc=toc):
+                self.fake.toc = toc
+                with self.assertRaises(m.MaintenanceError):
+                    m.restore(self.config, archive.name, True, "app")
+                self.assertFalse(self.dropped())
 
     def test_backup_failure_does_not_publish(self):
         self.fake.fail = lambda args, _: args[0] == "pg_dump" and "--version" not in args
@@ -283,7 +370,10 @@ class MaintenanceTests(unittest.TestCase):
         self.fake.fail = lambda args, _: args[0] == "dropdb"
         with self.assertRaises(m.MaintenanceError):
             m.restore(self.config, archive.name, True, "app")
-        self.assertFalse(any("--create" in args for args, _, _ in self.fake.calls if args[0] == "pg_restore"))
+        # --create is also needed for read-only archive inspection. Only a
+        # --dbname argument would connect pg_restore and execute its SQL.
+        self.assertFalse(any(any(arg.startswith("--dbname=") for arg in args)
+                             for args, _, _ in self.fake.calls if args[0] == "pg_restore"))
 
     def test_restore_sql_failure_is_not_success(self):
         archive = self.save()
@@ -486,6 +576,38 @@ class PureTests(unittest.TestCase):
     def test_restore_preflight_accepts_same_or_newer_patch(self):
         m.restore_preflight(SOURCE, TARGET)
         m.restore_preflight(SOURCE, dict(TARGET, server_version_num=180008))
+
+    def test_fake_pg_restore_applies_create_selection(self):
+        fake = FakePostgres()
+        hidden = fake(["pg_restore", "--list", "archive.dump"], {})
+        self.assertNotIn("DATABASE -", hidden)
+        self.assertNotIn("DATABASE PROPERTIES", hidden)
+        self.assertNotIn("ACL - DATABASE", hidden)
+        self.assertIn("TABLE DATA", hidden)
+        shown = fake(["pg_restore", "--create", "--list", "archive.dump"], {})
+        self.assertEqual(shown, TOC)
+
+    def test_toc_accepts_database_without_user_objects(self):
+        for toc in (EMPTY_TOC, EMPTY_TOC + DATABASE_PROPERTIES_TOC):
+            with self.subTest(toc=toc):
+                database, objects = m.split_toc(toc)
+                self.assertIn("DATABASE - app", database)
+                self.assertEqual(objects, "")
+                self.assertNotIn(";     dbname", database)
+
+    def test_toc_rejects_malformed_noncomment_lines(self):
+        for line in ("unrecognized entry", "9; invalid catalog entry", "0; 1 1 TABLE public x admin"):
+            with self.subTest(line=line), self.assertRaisesRegex(m.MaintenanceError, "Malformed"):
+                m.split_toc(TOC + line + "\n")
+
+    def test_toc_rejects_duplicate_entry_ids(self):
+        with self.assertRaisesRegex(m.MaintenanceError, "Duplicate"):
+            m.split_toc(TOC + "7; 0 0 TABLE DATA public another app_admin\n")
+
+    def test_toc_preserves_database_security_labels(self):
+        database, objects = m.split_toc(TOC + "8; 0 0 SECURITY LABEL - DATABASE app app_admin\n")
+        self.assertIn("SECURITY LABEL - DATABASE", database)
+        self.assertNotIn("SECURITY LABEL - DATABASE", objects)
 
     def test_toc_separates_database_properties_from_objects(self):
         database, objects = m.split_toc(TOC)

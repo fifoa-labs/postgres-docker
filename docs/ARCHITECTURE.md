@@ -55,6 +55,22 @@ the checksum and decodes the entire archive before changing a database. Cleanup
 verifies the backups it will retain before deleting older managed pairs. This
 prioritizes reliable recovery while avoiding full reads during ordinary listing.
 
+## Archive selection
+
+`pg_restore --list` lists selected entries, not an unconditional dump of every
+archive entry. Without `--create`, PostgreSQL omits DATABASE, DATABASE PROPERTIES,
+and database comments/ACLs/security labels. Backup validation and restore planning
+therefore use `pg_restore --create --list`. Exactly one DATABASE entry is required;
+zero user-object entries is valid. Missing/duplicate database entries and malformed
+or duplicate TOC lines stop the operation before publication or database replacement.
+
+Restore also uses `--create --file=/dev/null` to decode the complete selected
+archive, including database-level SQL. This pass has no `--dbname`, connects to no
+database, and executes no SQL. The later restore phases alone connect to PostgreSQL.
+For a database-only archive, database creation/properties are replayed normally;
+the object replay phase is skipped rather than requiring nonexistent user tables.
+Existing managed archive/manifest pairs use the same format and remain readable.
+
 ## Restore phases
 
 1. Validate explicit database identity/confirmation and managed filename.

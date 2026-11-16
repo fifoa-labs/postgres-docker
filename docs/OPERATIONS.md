@@ -106,6 +106,27 @@ and rerun the complete restore. No success message is printed on failure. For
 TimescaleDB, a failure may deliberately leave restoring mode enabled; do not turn
 background jobs back on and assume recovery is complete.
 
+## Inspecting an archive without restoring it
+
+Run inside the container, using an exact filename returned by `backups`:
+
+```bash
+pg_restore --create --list /backups/<filename>.dump
+```
+
+Here `--create` selects the database-level entries in the listing; `--list` does
+not create, drop, or connect to a database. Without `--create`, those entries are
+hidden. A fresh database may therefore show no selected entries in an ordinary
+`pg_restore --list` output even though its archive includes database creation.
+That output alone does not establish corruption or a missing DATABASE entry.
+
+Empty databases are supported, including databases that contain only comments,
+permissions and per-database settings. The archive must still contain exactly one
+DATABASE entry. Restore does not require user tables or bypass other preflight
+checks. Backup validates the create-aware TOC before marking an archive complete.
+The archive/manifest format has not changed; already-created managed backups do
+not need conversion or deletion for this correction.
+
 ## Retention
 
 ```bash

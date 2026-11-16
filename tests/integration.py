@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -18,6 +19,46 @@ class IntegrationError(Exception):
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise IntegrationError(message)
+
+
+def report_failure(exc: BaseException, logs: str = "") -> None:
+    """Keep the actionable error after diagnostic logs, even when redirected."""
+    if logs:
+        print("--- Disposable container logs ---", file=sys.stderr, flush=True)
+        print(logs.rstrip(), file=sys.stderr, flush=True)
+    print(f"INTEGRATION FAILED: {exc}", file=sys.stderr, flush=True)
+    if isinstance(exc, subprocess.CalledProcessError):
+        for output in (exc.stdout, exc.stderr):
+            if output:
+                print(output.rstrip(), file=sys.stderr, flush=True)
+
+
+def database_entries(toc: str) -> list[str]:
+    """Read only DATABASE rows, not DATABASE PROPERTIES or comments."""
+    return [line for line in toc.splitlines()
+            if re.match(r"^\d+;\s+\d+\s+\d+\s+DATABASE - ", line)]
+
+
+EMPTY_SNAPSHOT = """
+SELECT json_build_object(
+ 'database_owner', pg_get_userbyid(d.datdba),
+ 'encoding', pg_encoding_to_char(d.encoding),
+ 'collation', d.datcollate,
+ 'ctype', d.datctype,
+ 'tablespace', (SELECT spcname FROM pg_tablespace WHERE oid=d.dattablespace),
+ 'database_comment', shobj_description(d.oid, 'pg_database'),
+ 'database_settings', (SELECT setconfig FROM pg_db_role_setting WHERE setdatabase=d.oid AND setrole=0),
+ 'database_acl', (SELECT json_agg(a ORDER BY grantor,grantee,privilege_type,is_grantable) FROM (
+    SELECT pg_get_userbyid(grantor) AS grantor,
+           CASE WHEN grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END AS grantee,
+           privilege_type,is_grantable
+    FROM aclexplode(COALESCE(d.datacl,acldefault('d',d.datdba)))
+ ) a),
+ 'extensions', (SELECT json_object_agg(extname,extversion) FROM pg_extension),
+ 'user_relations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')
+) FROM pg_database d WHERE datname=current_database();
+"""
 
 
 SNAPSHOT = """
@@ -106,6 +147,49 @@ def main() -> int:
     def listed() -> list[dict]:
         return json.loads(inside(["backups", "--json"]).stdout)
 
+    def remove_test_backup(filename: str) -> None:
+        # Only files created by this run, inside this run's disposable volume.
+        require(filename.endswith(".dump") and "/" not in filename, "Invalid test backup filename")
+        inside(["python3", "-c",
+                "import pathlib,sys; p=pathlib.Path('/backups')/sys.argv[1]; "
+                "p.unlink(); pathlib.Path(str(p)+'.json').unlink()", filename])
+
+    def test_empty_databases() -> None:
+        before_empty = json.loads(query(EMPTY_SNAPSHOT))
+        require(before_empty["user_relations"] == 0, "Empty fixture already contains user relations")
+        empty_archive = save()
+        archive_path = "/backups/" + empty_archive
+        ordinary = inside(["pg_restore", "--list", archive_path]).stdout
+        create_aware = inside(["pg_restore", "--create", "--list", archive_path]).stdout
+        require(not database_entries(ordinary), "Ordinary TOC listing unexpectedly selects DATABASE")
+        require(len(database_entries(create_aware)) == 1,
+                "Create-aware TOC listing must select exactly one DATABASE")
+        query("CREATE TABLE should_disappear(id integer); INSERT INTO should_disappear VALUES (1);")
+        inside(["restore", empty_archive, "--yes", "--confirm-db", "smoke_test"])
+        require(json.loads(query(EMPTY_SNAPSHOT)) == before_empty,
+                "Empty database restore did not remove added objects or preserve database identity")
+        print("PASS empty database backup/restore and create-aware archive listing", flush=True)
+
+        query("ALTER DATABASE smoke_test SET statement_timeout='12345ms'; "
+              "COMMENT ON DATABASE smoke_test IS 'empty database with properties'; "
+              "REVOKE CONNECT ON DATABASE smoke_test FROM PUBLIC;")
+        properties = json.loads(query(EMPTY_SNAPSHOT))
+        properties_archive = save()
+        query("ALTER DATABASE smoke_test RESET statement_timeout; "
+              "COMMENT ON DATABASE smoke_test IS NULL; "
+              "GRANT CONNECT ON DATABASE smoke_test TO PUBLIC; "
+              "CREATE TABLE should_disappear(id integer);")
+        inside(["restore", properties_archive, "--yes", "--confirm-db", "smoke_test"])
+        require(json.loads(query(EMPTY_SNAPSHOT)) == properties,
+                "Properties-only database lost settings, comment, owner, locale or database ACLs")
+        # Return to the exact pristine database before the populated fixture.
+        inside(["restore", empty_archive, "--yes", "--confirm-db", "smoke_test"])
+        require(json.loads(query(EMPTY_SNAPSHOT)) == before_empty, "Pristine database was not recovered")
+        remove_test_backup(empty_archive)
+        remove_test_backup(properties_archive)
+        require(not listed(), "Empty-fixture backups were not removed from the disposable test volume")
+        print("PASS properties-only database restore including comment, settings and database ACLs", flush=True)
+
     try:
         docker(["info"])
         if "@sha256:" not in args.image:
@@ -135,6 +219,7 @@ def main() -> int:
         number = major * 10000 + int(args.version.split(".")[1])
         require(query("SHOW server_version_num") == str(number), "Server version differs from matrix")
         require(query("SHOW wal_level") == "logical", "Compose-style command override was lost")
+        test_empty_databases()
         query(FIXTURE)
         if args.variant == "timescaledb":
             query("CREATE EXTENSION timescaledb; CREATE TABLE metrics(time timestamptz NOT NULL,value double precision);"
@@ -142,14 +227,14 @@ def main() -> int:
         else:
             require(query("SELECT count(*) FROM pg_available_extensions WHERE name='timescaledb'") == "0",
                     "Plain image unexpectedly contains TimescaleDB")
-        print("PASS initialization, exact version, observability libraries and application startup arguments")
+        print("PASS initialization, exact version, observability libraries and application startup arguments", flush=True)
 
         query("SELECT slot_name FROM pg_create_logical_replication_slot('image_test', 'wal2json');")
         query("INSERT INTO products(name) VALUES ('CDC verification');")
         output = query("SELECT data FROM pg_logical_slot_get_changes('image_test',NULL,NULL);")
         require("CDC verification" in output, "wal2json did not decode the inserted row")
         query("SELECT pg_drop_replication_slot('image_test');")
-        print("PASS actual wal2json logical decoding")
+        print("PASS actual wal2json logical decoding", flush=True)
 
         before = snapshot()
         filename = save()
@@ -161,7 +246,7 @@ def main() -> int:
         require(snapshot() == before, "Restored values, sequence, large object, ACLs, extensions or DB properties differ")
         require(query("INSERT INTO products(name) VALUES ('sequence test') RETURNING id") == "5", "Sequence value was not restored")
         query("DELETE FROM products WHERE id=5; SELECT setval('products_id_seq',4,true);")
-        print("PASS complete backup/restore including values, sequences, large objects, ACLs and database settings")
+        print("PASS complete backup/restore including values, sequences, large objects, ACLs and database settings", flush=True)
 
         corrupt = save()
         inside(["python3", "-c", "import pathlib,sys; p=pathlib.Path('/backups')/sys.argv[1]; b=bytearray(p.read_bytes()); b[-1]^=1; p.write_bytes(b)", corrupt])
@@ -169,8 +254,8 @@ def main() -> int:
         require(rejected.returncode != 0 and snapshot() == before, "Corrupt archive was not rejected before database replacement")
         rejected = inside(["remove-old-backups", "--keep", "1", "--yes"], check=False)
         require(rejected.returncode != 0 and len(listed()) == 2, "Cleanup deleted history despite a corrupt newest backup")
-        inside(["python3", "-c", "import pathlib,sys; p=pathlib.Path('/backups')/sys.argv[1]; p.unlink(); pathlib.Path(str(p)+'.json').unlink()", corrupt])
-        print("PASS checksum rejection and protection against retaining only damaged backups")
+        remove_test_backup(corrupt)
+        print("PASS checksum rejection and protection against retaining only damaged backups", flush=True)
 
         save()
         newest = save()
@@ -180,7 +265,7 @@ def main() -> int:
         inside(["remove-old-backups", "--keep", "1", "--yes"])
         require([x["archive"] for x in listed()] == [newest], "Cleanup did not keep the newest backup")
         inside(["python3", "-c", "from pathlib import Path; assert Path('/backups/unrelated.txt').read_text()=='keep'; assert Path('/backups/.interrupted.partial').exists()"])
-        print("PASS retention dry run, scoped deletion and preservation of unrelated/incomplete files")
+        print("PASS retention dry run, scoped deletion and preservation of unrelated/incomplete files", flush=True)
 
         # Recreate, do not merely restart: this catches incorrect PGDATA volume mounts.
         docker(["rm", "-f", name])
@@ -189,17 +274,18 @@ def main() -> int:
         container_created = True
         ready()
         require(snapshot() == before and len(listed()) == 1, "Database or backups did not survive container recreation")
-        print("PASS data and backup persistence across container recreation")
-        print(f"ALL INTEGRATION CHECKS PASSED: {args.image} ({args.platform or 'native'})")
+        print("PASS data and backup persistence across container recreation", flush=True)
+        print(f"ALL INTEGRATION CHECKS PASSED: {args.image} ({args.platform or 'native'})", flush=True)
         return 0
     except (OSError, ValueError, IntegrationError, subprocess.CalledProcessError) as exc:
-        print(f"INTEGRATION FAILED: {exc}", file=sys.stderr)
-        if isinstance(exc, subprocess.CalledProcessError):
-            print(exc.stdout or "", file=sys.stderr)
-            print(exc.stderr or "", file=sys.stderr)
+        logs = ""
         if container_created:
-            output = docker(["logs", "--tail=120", name], check=False)
-            print(output.stdout + output.stderr, file=sys.stderr)
+            try:
+                output = docker(["logs", "--tail=120", name], check=False)
+                logs = output.stdout + output.stderr
+            except OSError as log_error:
+                logs = f"Could not collect container logs: {log_error}"
+        report_failure(exc, logs)
         return 1
     finally:
         if container_created:

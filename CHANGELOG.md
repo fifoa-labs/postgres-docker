@@ -24,3 +24,13 @@
   `InvalidDefaultArgInFrom` warnings without suppressing Docker build checks.
 - Guard default/base-matrix synchronization and explicit per-major build arguments
   with regression tests; image selection and maintenance behavior are unchanged.
+- Inspect archives with `pg_restore --create --list` so DATABASE and its properties
+  are selected. Validate this TOC before publishing a backup and before restoring.
+- Allow empty and properties-only databases while still requiring exactly one
+  DATABASE entry; reject malformed/duplicate TOC records and skip absent object replay.
+- Include database-level SQL in the read-only full archive decode. Keep confirmation,
+  checksum, version, role, extension and pre-drop safety checks intact.
+- Make the process fake reproduce PostgreSQL's option-dependent selection. Add
+  fast regressions and real-container empty/properties-only round-trip cases.
+- Flush integration milestones and put the actionable failure summary after container
+  logs. Archive/manifest formats and the four maintenance commands are unchanged.

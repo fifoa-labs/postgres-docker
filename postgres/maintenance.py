@@ -230,7 +230,9 @@ def backup(config: Config) -> None:
                 archive.chmod(0o600)
                 if not archive.stat().st_size:
                     raise MaintenanceError("pg_dump produced an empty archive.")
-                run(["pg_restore", "--list", str(archive)], env)
+                # --list is filtered by restore options. Include the DATABASE
+                # entry/properties and validate them before publishing a manifest.
+                split_toc(run(["pg_restore", "--create", "--list", str(archive)], env))
                 if source_info(config, env) != info:
                     raise MaintenanceError("Database roles/extensions/version changed during backup; retry without concurrent DDL.")
                 metadata = dict(info, schema=1, archive=name, prefix=config.prefix,
@@ -343,21 +345,31 @@ def restore_preflight(metadata: dict, target: dict) -> None:
 
 
 def split_toc(toc: str) -> tuple[str, str]:
+    """Split a `pg_restore --create --list` result; user objects are optional."""
     database, objects = [], []
+    entry_ids: set[int] = set()
     creates = 0
     for line in toc.splitlines():
-        match = re.match(r"^\d+;\s+\d+\s+\d+\s+(.+)$", line)
-        if not match:
+        if not line.strip() or line.lstrip().startswith(";"):
             continue
-        description = match[1]
+        match = re.fullmatch(r"([1-9]\d*);\s+\d+\s+\d+\s+(.+)", line)
+        if not match:
+            raise MaintenanceError("Malformed archive table-of-contents entry; refusing to continue.")
+        entry_id = int(match[1])
+        if entry_id in entry_ids:
+            raise MaintenanceError("Duplicate archive table-of-contents entry; refusing to continue.")
+        entry_ids.add(entry_id)
+        description = match[2]
         database_entry = description.startswith(("DATABASE - ", "DATABASE PROPERTIES - ",
                                                  "ACL - DATABASE ", "COMMENT - DATABASE ",
                                                  "SECURITY LABEL - DATABASE "))
         creates += int(description.startswith("DATABASE - "))
         (database if database_entry else objects).append(line)
-    if creates != 1 or not objects:
-        raise MaintenanceError("Archive must contain exactly one DATABASE entry and database objects.")
-    return "\n".join(database) + "\n", "\n".join(objects) + "\n"
+    if creates != 1:
+        raise MaintenanceError("Archive must contain exactly one DATABASE entry in its create-aware listing.")
+    # A freshly initialized database can have only its DATABASE entry. Do not
+    # mistake absence of user objects for corruption or invent an object entry.
+    return "\n".join(database) + "\n", "".join(line + "\n" for line in objects)
 
 
 def restore(config: Config, name: str, yes: bool, confirmed_database: str | None) -> None:
@@ -375,8 +387,10 @@ def restore(config: Config, name: str, yes: bool, confirmed_database: str | None
             raise MaintenanceError("Backup database does not match POSTGRES_DB; refusing to restore into another database.")
         verify_archive(archive, metadata)
         # Fully read/decompress the archive before touching the destination. Listing alone is insufficient.
-        run(["pg_restore", "--file=" + os.devnull, str(archive)], env)
-        toc = run(["pg_restore", "--list", str(archive)], env)
+        # --create includes database creation/properties in both validation
+        # passes. --file has no database connection and executes no SQL.
+        run(["pg_restore", "--create", "--file=" + os.devnull, str(archive)], env)
+        toc = run(["pg_restore", "--create", "--list", str(archive)], env)
         database_toc, objects_toc = split_toc(toc)
         target = json.loads(query(maintenance, env, TARGET_SQL))
         restore_preflight(metadata, target)
@@ -406,8 +420,9 @@ def restore(config: Config, name: str, yes: bool, confirmed_database: str | None
                 if timescale:
                     query(config.database, env, "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION "
                           + sql_literal(timescale) + "; SELECT timescaledb_pre_restore();")
-                run(["pg_restore", "--no-password", "--exit-on-error",
-                     "--dbname=" + db_connection(config.database), "--use-list=" + str(object_list), str(archive)], env)
+                if objects_toc:
+                    run(["pg_restore", "--no-password", "--exit-on-error",
+                         "--dbname=" + db_connection(config.database), "--use-list=" + str(object_list), str(archive)], env)
                 if timescale:
                     query(config.database, env, "SELECT timescaledb_post_restore();")
                 restored = source_info(config, env)
