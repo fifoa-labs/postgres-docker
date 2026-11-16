@@ -13,3 +13,10 @@
   verification and explicit promotion without rebuilding tested artifacts.
 - Standard-library regression tests, read-only CI, engineering/operational docs.
 - No images published; actual container validation remains a release prerequisite.
+
+### Fixed
+
+- Compare the configured backup directory with its resolved path in tests, fixing
+  the macOS `/var` versus `/private/var` temporary-directory assertion failure.
+- Add real-filesystem regressions for symlinked parent directories, direct backup
+  directory symlinks and PGDATA containment; production safety behavior is unchanged.

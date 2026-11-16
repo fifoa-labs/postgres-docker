@@ -365,8 +365,60 @@ class PureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {
             "POSTGRES_DB": "app", "BACKUP_DIR": directory, "BACKUP_FILE_PREFIX": "nightly"}, clear=True):
             config = m.Config.load()
-            self.assertEqual(config.directory, Path(directory))
+            # Temporary roots can have symlinked parents (e.g. /var on macOS).
+            self.assertEqual(config.directory, Path(directory).resolve())
             self.assertTrue(config.stem.startswith("nightly_app-"))
+
+    def test_configuration_resolves_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            parent = root / "real"
+            parent.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(parent, target_is_directory=True)
+            # Exercise existing and not-yet-created backup directories.
+            for exists in (False, True):
+                backup = parent / ("existing" if exists else "new")
+                if exists:
+                    backup.mkdir()
+                configured = alias / backup.name
+                with self.subTest(exists=exists), mock.patch.dict(os.environ, {
+                        "POSTGRES_DB": "app", "BACKUP_DIR": str(configured)}, clear=True):
+                    config = m.Config.load()
+                    self.assertEqual(config.directory, backup)
+                    self.assertNotEqual(config.directory, configured)
+                    self.assertEqual(config.directory.exists(), exists)
+
+    def test_configuration_rejects_symlinked_backup_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "real"
+            target.mkdir()
+            link = root / "backups"
+            link.symlink_to(target, target_is_directory=True)
+            with mock.patch.dict(os.environ, {
+                    "POSTGRES_DB": "app", "BACKUP_DIR": str(link)}, clear=True):
+                with self.assertRaisesRegex(m.MaintenanceError, "non-symlink"):
+                    m.Config.load()
+
+    def test_backup_directory_cannot_bypass_pgdata_with_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            parent = root / "real"
+            parent.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(parent, target_is_directory=True)
+            data = parent / "data"
+            data.mkdir()
+            (data / "backups").mkdir()
+            # Normalize both settings: either one may use an aliased parent.
+            for pgdata, backup_parent in ((data, alias / "data"), (alias / "data", data)):
+                for backup in (backup_parent, backup_parent / "backups"):
+                    with self.subTest(pgdata=pgdata, backup=backup), mock.patch.dict(os.environ, {
+                            "POSTGRES_DB": "app", "PGDATA": str(pgdata),
+                            "BACKUP_DIR": str(backup)}, clear=True):
+                        with self.assertRaisesRegex(m.MaintenanceError, "outside PGDATA"):
+                            m.Config.load()
 
     def test_bad_database_names(self):
         for name in ("", "a" * 64, "line\nbreak"):

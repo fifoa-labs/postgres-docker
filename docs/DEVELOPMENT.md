@@ -18,6 +18,14 @@ metadata, locks, credentials, quoting, destructive confirmation, restore failure
 Timescale hooks, retention safeguards and publication gates. It does not validate
 PostgreSQL binaries or Docker builds. No coverage percentage is claimed.
 
+Filesystem assertions compare canonical paths: temporary directories can have
+symlinked parents, including `/var` resolving to `/private/var` on macOS. Tests
+create real symlinked parent directories on Linux and macOS rather than mocking
+`Path.resolve()`. They verify canonicalization for existing and future backup
+directories, rejection when `BACKUP_DIR` itself is a symlink, and PGDATA containment
+checks through either setting's symlinked parents. Do not remove path resolution
+or bypass safety checks just to make a platform-specific assertion pass.
+
 ## Actual images
 
 ```bash
