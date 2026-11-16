@@ -282,6 +282,26 @@ def promote(major: int, variant: str) -> None:
 
 
 
+def push(majors: list[int]) -> None:
+    """Publish stable tags directly, without candidates or release identifiers."""
+    if execute(["git", "status", "--porcelain"], True):
+        raise BuildError("Publishing requires a clean working tree.")
+    execute([sys.executable, "tools/check.py"])
+    execute([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
+    for major in majors:
+        data, config, repository = settings(major, "postgres")
+        version = config["version"]
+        tags = [f"{repository}:{version}", f"{repository}:{major}"]
+        if major == data["default_major"]:
+            tags.append(f"{repository}:latest")
+        command = build_command(major, "postgres", tags[0], True)
+        for tag in tags[1:]:
+            command[-1:-1] = ["--tag", tag]
+        execute(command)
+        execute(["docker", "buildx", "imagetools", "inspect", tags[0]])
+        print("Published stable tags: " + ", ".join(tags), flush=True)
+
+
 def development(action: str, major: int, variant: str) -> None:
     env = dict(os.environ)
     env_file = Path(env.get("ENV_FILE", ".env"))
@@ -302,15 +322,21 @@ def development(action: str, major: int, variant: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["matrix", "build", "test", "candidate", "verify", "promote", "up", "down", "logs"])
+    parser.add_argument("action", choices=["matrix", "build", "test", "candidate", "verify", "promote", "push", "up", "down", "logs"])
     parser.add_argument("--major", type=int, choices=[15, 16, 17, 18], default=18)
     parser.add_argument("--variant", choices=["postgres", "timescaledb"], default="postgres")
     parser.add_argument("--platform", choices=["linux/amd64", "linux/arm64"])
     parser.add_argument("--image", help="Optional exact image/digest for test.")
+    parser.add_argument("--all", action="store_true", help="Publish all supported PostgreSQL majors.")
     args = parser.parse_args()
     try:
         if args.action == "matrix":
             print(json.dumps(matrix(), indent=2))
+            return 0
+        if args.action == "push":
+            if args.variant != "postgres":
+                raise BuildError("Simple push supports plain PostgreSQL only.")
+            push([15, 16, 17, 18] if args.all else [args.major])
             return 0
         _, config, _ = settings(args.major, args.variant)
         if args.action in {"up", "down", "logs"}:
