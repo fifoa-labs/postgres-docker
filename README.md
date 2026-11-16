@@ -1,3 +1,188 @@
 # PostgreSQL Docker Images
 
-Custom PostgreSQL Docker images with optional TimescaleDB support.
+Custom PostgreSQL images for FIFOA Labs, with a small, dependable maintenance
+interface and optional TimescaleDB. Source: `fifoa-labs/postgres-docker`.
+Images retain the `huydbui/postgres` registry namespace.
+
+**Initial local development-image matrix passed; not yet a published release.**
+See the [validation record](docs/VALIDATION.md) for the eight PostgreSQL/platform
+results, their evidence, and the remaining release gates.
+No production images or running databases are changed by checking out this repository.
+
+## Start here
+
+Requirements: Python **3.11+**, Git, Make, and Docker with Compose v2 and Buildx.
+Python tooling uses only the standard library: no pip installation or virtualenv
+is required. On a Mac, start Docker Desktop before the image steps.
+
+```bash
+make check
+make build-postgres-18
+make test-postgres-18
+```
+
+`build-postgres-18` builds/loads a native-architecture **development** image;
+it does not push to a registry or update `latest`. `test-postgres-18` creates its
+own containers and volumes, runs destructive tests only there, then removes
+those test resources. It does not use your application database or `.env`.
+
+The same interface works for PostgreSQL 15, 16 and 17. `make matrix` shows exact
+versions; `make help` lists the supported commands. All majors share one
+multi-stage `postgres/Dockerfile`.
+
+## Image contents and naming
+
+The ordinary image contains PostgreSQL, wal2json compiled from pinned source
+against the exact server headers, `pg_stat_statements`, `auto_explain`, and the
+maintenance tools. It does **not** include or initialize TimescaleDB, create
+application roles, or impose application tuning.
+
+Local builds use `huydbui/postgres:<version>-dev`. Approved releases use
+`huydbui/postgres:<version>` and a revision tag. Optional TimescaleDB releases
+use `huydbui/postgres:<version>-timescaledb`. There is no `-standard` suffix.
+
+**TimescaleDB builds are deliberately blocked in the current version matrix.**
+The upstream compatibility restriction must be resolved and tested before those
+variants are enabled. `make build-timescaledb-18` explains the block rather than
+building an unsupported image. See [TimescaleDB](docs/TIMESCALEDB.md).
+
+## The four maintenance commands
+
+Run these inside a container configured with your application's `POSTGRES_*`
+variables and a persistent `/backups` mount:
+
+```bash
+backup
+backups
+restore <filename-from-backups>
+remove-old-backups --keep 5
+```
+
+| Command | Contract |
+| --- | --- |
+| `backup` | One complete, compressed custom-format logical archive of `POSTGRES_DB`, plus a JSON manifest. Prints the completed filename. |
+| `backups` | Lists completed backups for this database and filename prefix, newest first. `--json` is available. |
+| `restore <filename>` | Validates the selected backup, asks you to type the database name, then drops/recreates and restores that database. |
+| `remove-old-backups --keep N` | Previews removal of older managed backups. Add `--yes` to apply. Always retains at least one. |
+
+Example in one of your projects:
+
+```bash
+docker compose exec postgres backup
+docker compose exec postgres backups
+docker compose exec postgres restore <filename-from-backups>
+```
+
+For explicitly approved noninteractive recovery:
+
+```bash
+docker compose exec -T postgres restore <filename> --yes --confirm-db <exact-database-name>
+```
+
+Restore is destructive. Stop application workers and connections first. The
+script does not forcibly terminate sessions and does not pretend a failed restore
+can automatically roll back the old database. Only restore trusted archives.
+
+**Keep each `.dump` and its `.dump.json` together.** The manifest contains the
+checksum, source version, required roles/tablespaces, and extension versions.
+Incomplete files are not advertised as completed backups. Old `.sql.gz` files,
+external dumps without manifests, unrelated files and directories are not managed
+or deleted by this implementation.
+
+A database dump includes its schema, data, large objects, sequences, ownership,
+object grants, and database creation/settings information. It is **not** a full
+cluster backup: global role definitions, passwords, physical files, replication
+slots, server configuration and point-in-time recovery are outside this command's
+scope. Required roles/tablespaces must already exist on the destination.
+
+Read [Operations](docs/OPERATIONS.md) before using restore or retention on real data.
+
+## Your application Compose contract
+
+For PostgreSQL 18, keep your established volume layout:
+
+```yaml
+services:
+  postgres:
+    image: huydbui/postgres:<approved-version-or-digest>
+    env_file:
+      - ./.envs/.local/.postgres
+    volumes:
+      - local_postgres_data:/var/lib/postgresql
+      - ./data/backups/dbs:/backups
+    ports:
+      - '127.0.0.1:54322:5432'
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - -c
+      - output_plugin_libraries=pgoutput,test_decoding,wal2json
+      - -c
+      - compute_query_id=on
+      - -c
+      - max_replication_slots=9
+      - -c
+      - max_wal_senders=9
+volumes:
+  local_postgres_data: {}
+```
+
+This is a template: select a release only after validation/publication. Connection
+limits, logging, timeouts, networks, healthcheck overrides, and backup scheduling
+remain application responsibilities. `pg_stat_statements` must be enabled per
+database with `CREATE EXTENSION pg_stat_statements` when needed.
+
+For PostgreSQL **15-17**, the upstream data mount is
+`/var/lib/postgresql/data`; for **18**, it is `/var/lib/postgresql`. Never reuse
+one major version's data volume with a different major merely by changing a tag.
+
+**Before switching from the old combined image:** inspect every existing
+database's `pg_extension`, not just whether you intentionally used TimescaleDB.
+Remove `timescaledb` from the preload setting only when selecting the plain image
+and after reviewing installed extension dependencies. Do not drop extensions with
+`CASCADE` as a shortcut. Existing data/roles are not changed by this repository.
+
+## Optional persistent development stack
+
+```bash
+cp .env.example .env
+# Edit .env and set your local password.
+make build-postgres-18
+make pg-up
+make pg-logs
+make pg-down
+```
+
+`pg-down` does not delete volumes. Select another major with `PG_MAJOR=17`.
+The tooling assigns separate development volume namespaces and backup paths by
+major and variant. Tests remain separate from this stack.
+
+## Development and release process
+
+Before pushing a feature branch, run:
+
+```bash
+make pre-push
+```
+
+This checks branch safety, unstaged/staged/committed branch patches, the existing
+fast checks and unit tests, and the example Compose configuration for PostgreSQL
+15-18. It needs Git, Make, Python and Docker CLI with Compose v2, but **no running
+Docker daemon or private `.env`**. `origin/main` must be available locally; run
+`git fetch origin main` separately when needed. It does not fetch, stage, commit,
+push, format files, build images, or run database integration tests. It is not an
+automatically installed Git hook. See [Development](docs/DEVELOPMENT.md#pre-push-safeguards)
+for scope, untracked-file handling and troubleshooting.
+
+Read [AGENTS.md](AGENTS.md) first, then the [architecture](docs/ARCHITECTURE.md)
+and [development standards](docs/DEVELOPMENT.md). GitHub Actions run branch-neutral
+Git patch, fast-test and example Compose checks on pushes, plus a PostgreSQL 18
+container test on pull requests. A manual workflow
+runs PostgreSQL 15-18 on AMD64 and ARM64. No workflow publishes images.
+
+Publication is a separate, explicitly approved candidate -> verify -> promote
+process. Both architectures must be tested against the candidate's exact digest
+before release aliases move. See [Releasing](docs/RELEASING.md).

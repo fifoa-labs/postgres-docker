@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "default_major": 18,
+  "image_repository": "huydbui/postgres",
+  "platforms": ["linux/amd64", "linux/arm64"],
+  "wal2json": {
+    "version": "2.7",
+    "commit": "1fd8720d0145fba505822727c30cf0c5cc96f66f"
+  },
+  "postgres": {
+    "15": {"version": "15.20", "base_image": "docker.io/postgres:15.20-bookworm", "timescaledb": null},
+    "16": {"version": "16.16", "base_image": "docker.io/postgres:16.16-bookworm", "timescaledb": null},
+    "17": {"version": "17.12", "base_image": "docker.io/postgres:17.12-bookworm", "timescaledb": null},
+    "18": {"version": "18.7", "base_image": "docker.io/postgres:18.7-bookworm", "timescaledb": null}
+  },
+  "timescaledb_status": "Blocked pending a reviewed compatible source commit and integration results. Checked 2026-11-15: 2.32.0 excludes these new PostgreSQL minors; PostgreSQL 15 needs a separately supported TimescaleDB series. See docs/TIMESCALEDB.md."
+}
