@@ -17,7 +17,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4; reviewed 2026-11-15
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - run: make check-git-diff
       - run: make check
+      - run: make check-compose
   pull-request-image:
     if: github.event_name == 'pull_request'
     needs: quality

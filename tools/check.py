@@ -18,7 +18,8 @@ def main() -> int:
             count += 1
     for path in ("AGENTS.md", "README.md", "Makefile", "compose.yaml", ".dockerignore",
                  "docs/ARCHITECTURE.md", "docs/OPERATIONS.md", "docs/DEVELOPMENT.md",
-                 "docs/RELEASING.md", "docs/TIMESCALEDB.md", "postgres/Dockerfile"):
+                 "docs/RELEASING.md", "docs/TIMESCALEDB.md", "postgres/Dockerfile",
+                 "tools/pre_push.py", "tests/test_pre_push.py"):
         if not (root / path).is_file() or not (root / path).stat().st_size:
             raise SystemExit(f"Missing required file: {path}")
     print(f"Repository structure, version matrix and {count} Python source files validated.")

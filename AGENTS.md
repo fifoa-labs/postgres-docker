@@ -20,7 +20,13 @@ security restrictions. Keep the official entrypoint and data layouts intact.
 ## Work and verification
 
 Work on a feature branch, never write directly to main. Keep commits reviewable.
-Run `make check` after edits. Run `make build-postgres-18` then
+Run `make check` after edits and `make pre-push` before pushing a feature branch.
+Pre-push is a manual, validation-only Make target, not an installed Git hook. It
+checks branch/Git patches, reuses `make check`, then validates example Compose
+configurations. Never add automatic fixes, Git writes, builds, or integration tests
+to it. `make check`, `make check-git-diff`, and `make check-compose` remain usable
+on main and detached CI checkouts; only `check-branch` rejects those contexts.
+Run `make build-postgres-18` then
 `make test-postgres-18` when Docker is available. Validate the complete major/CPU
 matrix before a release. Report separately which unit tests, image builds,
 integration tests, and architecture combinations actually ran. Never infer that

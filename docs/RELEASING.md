@@ -13,10 +13,13 @@ and matching development-header packages exist for BOTH architectures. Native
 modules are rebuilt against the exact PostgreSQL headers; do not bypass new server
 security checks to load an older module.
 
-Run `make check`, native image tests and the full CI matrix. Review package/image
+Run `make pre-push` on the feature branch, native image tests and the full CI matrix. Review package/image
 vulnerabilities with your chosen scanner. Resolve findings or record a reviewed
 exception; an SBOM is an inventory, not a vulnerability scan or a safety verdict.
 Review the PR and merge it. Pull main and confirm the working tree is clean.
+On main use `make check`, `make check-git-diff`, and `make check-compose` as needed;
+`make pre-push` deliberately rejects main and is not a release-approval bypass.
+Passing pre-push never substitutes for image tests, scans or candidate verification.
 
 Pin base-image manifest-list digests in `versions.json` when freezing release
 inputs. Exact patch tags alone are mutable; APT repositories can also change.

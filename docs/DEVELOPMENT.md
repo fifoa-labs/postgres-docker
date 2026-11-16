@@ -35,6 +35,64 @@ validation and failure before DROP DATABASE. Read-only `--create --list` or
 `--create --file` inspection is not a destructive database operation; tests must
 distinguish it from `pg_restore --dbname=...` execution.
 
+## Pre-push safeguards
+
+```bash
+make pre-push
+```
+
+This is a manual Makefile target, not an automatically installed Git hook. It runs
+these stages in order and stops at the first failure, including under `make -j`:
+
+1. `make check-branch`: require a committed feature branch, not `main` or detached HEAD.
+2. `make check-git-diff`: reject unresolved merges and whitespace/conflict-marker
+   errors in unstaged patches, staged patches, and the aggregate committed branch
+   diff from the merge base with the locally fetched `origin/main`.
+3. `make check`: reuse repository/syntax/matrix validation and the full fast unit
+   suite. These tests include disposable local Git fixtures and mocked Compose
+   calls; no PostgreSQL container is started.
+4. `make check-compose`: use `docker compose config --quiet` for each plain
+   PostgreSQL major in the version matrix. Validate the version-appropriate volume
+   layout, explicit local image and repository `.env.example`. No daemon, images,
+   registry login or private `.env` is needed. Optional TimescaleDB stays gated.
+
+The individual targets are available for diagnosis. `make check` still requires
+no Docker installation, and does not restrict the branch. `check-git-diff` and
+`check-compose` are also branch-neutral so CI and release work on `main` or a
+detached checkout can use them without bypass flags. Only the pre-push branch
+stage rejects those contexts. No Git hooks are installed automatically.
+
+Git whitespace checks use the last fetched `origin/main`; they never fetch,
+rebase, or require network access. A missing ref or missing common ancestor is an
+error, not a skipped check. Run `git fetch origin main` separately to refresh it;
+shallow checkouts may need more history. This checks the net branch diff, not
+every intermediate commit or files untouched by the branch. Git's configured
+whitespace rules apply. Untracked nonignored files are reported but not staged
+or treated as checked patches: review and stage intended files, then rerun.
+Valid staged/unstaged changes are allowed; a clean tree is not required here.
+
+Compose validation strips inherited application/secrets and Compose-selection
+variables, uses an explicit `compose.yaml` and `.env.example` for both interpolation
+and service environment, and sets a validation-only project name. It ignores
+`ENV_FILE`, `IMAGE_REPOSITORY`, `COMPOSE_FILE`, profiles and deployment overrides
+from your shell. A missing Docker CLI/Compose plugin or invalid configuration
+fails clearly; it is never silently skipped. These are static configuration
+checks, not proof that PostgreSQL starts or that a TimescaleDB combination works.
+
+The target does not format, stage, stash, commit, fetch, rebase, push, build or
+publish. It creates no database containers/volumes and does not prune anything.
+Python checks use `-B` to avoid writing bytecode into the checkout. Unit tests
+create and clean their own temporary files/Git repositories outside the checkout.
+The success banner explicitly says Docker integration tests were NOT run.
+
+GitHub's quality job runs the branch-neutral Git, fast-test and Compose targets;
+it fetches sufficient history for the merge-base check. Do not call `pre-push`
+from detached/main CI jobs or add branch-guard bypasses. Image integration and
+release-candidate verification remain separate gates.
+
+References: [Git diff](https://git-scm.com/docs/git-diff),
+[Compose config](https://docs.docker.com/reference/cli/docker/compose/config/).
+
 ## Actual images
 
 ```bash

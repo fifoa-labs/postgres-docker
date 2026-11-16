@@ -96,6 +96,7 @@ versions.json                  Build/version matrix
 Makefile                       Stable developer interface
 tools/images.py                Build, disposable tests, development and release gates
 tools/check.py                 Repository structure/syntax validation
+tools/pre_push.py              Read-only branch, Git patch and example Compose safeguards
 tests/test_*.py                 Fast regression tests; fake PostgreSQL subprocesses
 tests/integration.py            Real Docker/PostgreSQL end-to-end tests
 compose.yaml                   Optional persistent development stack

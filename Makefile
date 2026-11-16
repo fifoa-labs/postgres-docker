@@ -11,13 +11,16 @@ PLATFORM_ARG = $(if $(PLATFORM),--platform "$(PLATFORM)",)
 IMAGE_ARG = $(if $(IMAGE),--image "$(IMAGE)",)
 
 .PHONY: help check test matrix build test-image pg-up pg-down pg-logs
+.PHONY: check-branch check-git-diff check-compose pre-push
 help: ## Show the workflow and commands.
 	@printf '%s\n' \
+	  'make pre-push                      Branch, Git, fast tests and Compose checks; no builds or pushes' \
 	  'make check                         Structure, syntax, matrix and regression tests; no Docker required' \
 	  'make build-postgres-18              Build/load a local :18.7-dev image; never publishes' \
 	  'make test-postgres-18               Disposable Docker integration tests for that local image' \
 	  'make build-postgres-15|16|17|18     Same interface for every supported major' \
 	  'make build-timescaledb-18           Optional variant; compatibility-gated' \
+	  'make check-branch / check-git-diff / check-compose  Individual safeguards' \
 	  'make matrix                        Print the authoritative version matrix' \
 	  'make pg-up / pg-logs / pg-down      Optional persistent development stack; requires .env' \
 	  'make candidate-postgres-18 RELEASE=YYYYMMDD.N CONFIRM=publish' \
@@ -26,11 +29,34 @@ help: ## Show the workflow and commands.
 	  'Release operations require clean, reviewed main. See docs/RELEASING.md.'
 
 check: ## Validate the repository and run fast tests.
-	$(PYTHON) tools/check.py
-	$(PYTHON) -m unittest discover -s tests -v
+	$(PYTHON) -B tools/check.py
+	$(PYTHON) -B -m unittest discover -s tests -v
 
 test: ## Run dependency-free unit/regression tests.
-	$(PYTHON) -m unittest discover -s tests -v
+	$(PYTHON) -B -m unittest discover -s tests -v
+
+check-branch: ## Reject main and detached HEAD for development pushes.
+	$(PYTHON) -B tools/pre_push.py branch
+
+check-git-diff: ## Check working/index patches and branch changes against origin/main.
+	$(PYTHON) -B tools/pre_push.py git
+
+check-compose: ## Validate example configurations for all majors; no daemon needed.
+	$(PYTHON) -B tools/pre_push.py compose
+
+# Recursive recipes intentionally serialize safeguards even with make -j.
+# The branch guard does not belong in check: main and detached CI must work.
+pre-push: ## Validate before pushing; never modifies Git or runs database tests.
+	@$(MAKE) --no-print-directory check-branch
+	@$(MAKE) --no-print-directory check-git-diff
+	@$(MAKE) --no-print-directory check
+	@$(MAKE) --no-print-directory check-compose
+	@printf '%s\n' \
+	  '============================================' \
+	  'POSTGRES PRE-PUSH CHECK PASSED' \
+	  '============================================' \
+	  'Docker integration tests were NOT run; use make test-postgres-<major> separately.' \
+	  'No files staged, commits created, pushes, image builds or publications performed.'
 
 matrix: ## Show pinned versions and optional-variant status.
 	$(PYTHON) tools/images.py matrix

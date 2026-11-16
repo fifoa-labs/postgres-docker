@@ -44,3 +44,15 @@
   from the local Docker results and still-unrun GitHub container jobs.
 - Link the validation record from the README and development guide. This is a
   documentation-only checkpoint, not a merge, image release or deployment.
+
+### Developer safeguards
+
+- Add manual `make pre-push` with ordered branch, Git patch, fast-test and example
+  Compose validation; no Git mutations, auto-fixes, image builds or publications.
+- Check committed branch changes as well as staged/unstaged patches. Reject missing
+  base history and unresolved merges; report untracked files without staging them.
+- Validate all four plain-image Compose configurations without private environment
+  files, inherited deployment overrides, image pulls or a running Docker daemon.
+- Keep branch-neutral checks reusable in CI/main; extend the quality job accordingly.
+- Add real-Git and Make sequencing regressions plus mocked Compose failure/isolation
+  coverage. Runtime image inputs, maintenance behavior and integration tests are unchanged.

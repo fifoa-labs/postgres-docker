@@ -162,9 +162,25 @@ major and variant. Tests remain separate from this stack.
 
 ## Development and release process
 
+Before pushing a feature branch, run:
+
+```bash
+make pre-push
+```
+
+This checks branch safety, unstaged/staged/committed branch patches, the existing
+fast checks and unit tests, and the example Compose configuration for PostgreSQL
+15-18. It needs Git, Make, Python and Docker CLI with Compose v2, but **no running
+Docker daemon or private `.env`**. `origin/main` must be available locally; run
+`git fetch origin main` separately when needed. It does not fetch, stage, commit,
+push, format files, build images, or run database integration tests. It is not an
+automatically installed Git hook. See [Development](docs/DEVELOPMENT.md#pre-push-safeguards)
+for scope, untracked-file handling and troubleshooting.
+
 Read [AGENTS.md](AGENTS.md) first, then the [architecture](docs/ARCHITECTURE.md)
-and [development standards](docs/DEVELOPMENT.md). GitHub Actions run fast checks
-on pushes and a PostgreSQL 18 container test on pull requests. A manual workflow
+and [development standards](docs/DEVELOPMENT.md). GitHub Actions run branch-neutral
+Git patch, fast-test and example Compose checks on pushes, plus a PostgreSQL 18
+container test on pull requests. A manual workflow
 runs PostgreSQL 15-18 on AMD64 and ARM64. No workflow publishes images.
 
 Publication is a separate, explicitly approved candidate -> verify -> promote
