@@ -12,7 +12,8 @@
 - Native local builds, disposable integration tests, two-architecture candidate
   verification and explicit promotion without rebuilding tested artifacts.
 - Standard-library regression tests, read-only CI, engineering/operational docs.
-- No images published; actual container validation remains a release prerequisite.
+- No images published; local development-image results and outstanding release
+  gates are recorded in `docs/VALIDATION.md`.
 
 ### Fixed
 
@@ -34,3 +35,12 @@
   fast regressions and real-container empty/properties-only round-trip cases.
 - Flush integration milestones and put the actionable failure summary after container
   logs. Archive/manifest formats and the four maintenance commands are unchanged.
+
+### Validation
+
+- Record maintainer-reported successful local integration tests for PostgreSQL
+  15.20, 16.16, 17.12 and 18.7, each on ARM64 and AMD64, during the initial session.
+- Record the successful GitHub quality job for `dcb218e` (89 tests), separately
+  from the local Docker results and still-unrun GitHub container jobs.
+- Link the validation record from the README and development guide. This is a
+  documentation-only checkpoint, not a merge, image release or deployment.

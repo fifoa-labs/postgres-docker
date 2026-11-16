@@ -114,5 +114,9 @@ version. Do not suppress PostgreSQL warnings to make a test look cleaner.
 
 Report precisely: fast checks passed, image build passed, container integration
 passed, architecture tested, and any external compatibility gate. Do not conflate
-them. This first implementation was prepared without a Docker daemon; its real
-image tests must be run before any production or release claims.
+them. The first implementation was prepared without a Docker daemon in the
+assistant's environment. The maintainer subsequently reported successful local
+integration runs for all eight plain PostgreSQL version/platform combinations.
+See [Validation](VALIDATION.md) for the source checkpoint, CI evidence, limitations
+and remaining release gates. Local development-image passes do not substitute for
+verification of the exact release-candidate digest.

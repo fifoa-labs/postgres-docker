@@ -4,7 +4,9 @@ Custom PostgreSQL images for FIFOA Labs, with a small, dependable maintenance
 interface and optional TimescaleDB. Source: `fifoa-labs/postgres-docker`.
 Images retain the `huydbui/postgres` registry namespace.
 
-**First implementation: ready for local validation, not yet a published release.**
+**Initial local development-image matrix passed; not yet a published release.**
+See the [validation record](docs/VALIDATION.md) for the eight PostgreSQL/platform
+results, their evidence, and the remaining release gates.
 No production images or running databases are changed by checking out this repository.
 
 ## Start here
