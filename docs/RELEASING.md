@@ -1,5 +1,22 @@
 # Release procedure
 
+## Simple publishing (recommended)
+
+From a clean checkout with Docker logged into GHCR, run `make push` to build
+and publish all supported PostgreSQL majors (15, 16, 17, 18) for AMD64 and
+ARM64 directly to their stable version and major tags. `latest` is updated
+only for the default major (18). To publish one major, run
+`make push PG_MAJOR=16`. No RC tags, release IDs, or confirmation flags are
+created or required. The command runs repository checks and unit tests before
+building and stops on failure. It inspects the resulting registry manifest,
+but does not replace per-architecture runtime integration testing or security
+review; run those separately when required. Stable tags are intentionally
+updated in place.
+
+The older candidate/verify/promote process below is retained for historical
+compatibility, not required for routine publishing.
+
+
 A local build, a registry candidate, a release alias and a deployed database are
 four separate operations. None happens automatically as a side effect of another.
 The Makefile is the supported interface. Registry commands require an explicit
