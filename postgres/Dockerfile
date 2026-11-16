@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-ARG POSTGRES_IMAGE
+# Keep this valid default aligned with versions.json default_major (make check verifies it).
+# Makefile builds always override it with the selected matrix entry.
+ARG POSTGRES_IMAGE=docker.io/postgres:18.7-bookworm
 
 # Compile native code against the EXACT server headers, never a floating APT version.
 FROM ${POSTGRES_IMAGE} AS build-dependencies

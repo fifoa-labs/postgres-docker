@@ -19,6 +19,31 @@ class ImageTests(unittest.TestCase):
         self.assertEqual([data["postgres"][m]["version"] for m in ("15", "16", "17", "18")],
                          ["15.20", "16.16", "17.12", "18.7"])
 
+    def test_dockerfile_base_default_matches_version_matrix(self):
+        data = images.matrix()
+        expected = data["postgres"][str(data["default_major"])]["base_image"]
+        # FROM arguments must have a valid global default, even with --build-arg.
+        dockerfile = (images.ROOT / "postgres" / "Dockerfile").read_text()
+        preamble = dockerfile.split("\nFROM ", 1)[0]
+        defaults = [line.partition("=")[2] for line in preamble.splitlines()
+                    if line.startswith("ARG POSTGRES_IMAGE=")]
+        self.assertEqual(defaults, [expected])
+
+    def test_build_always_overrides_base_default_from_selected_matrix_entry(self):
+        data = images.matrix()
+        for major in (15, 16, 17, 18):
+            for push in (False, True):
+                with self.subTest(major=major, push=push), mock.patch.object(
+                        images, "git_revision", return_value="a" * 40):
+                    command = images.build_command(major, "postgres", "local:test", push)
+                    arguments = [command[i + 1] for i, value in enumerate(command)
+                                 if value == "--build-arg"]
+                    config = data["postgres"][str(major)]
+                    self.assertEqual([a for a in arguments if a.startswith("POSTGRES_IMAGE=")],
+                                     ["POSTGRES_IMAGE=" + config["base_image"]])
+                    self.assertEqual([a for a in arguments if a.startswith("POSTGRES_EXPECTED=")],
+                                     ["POSTGRES_EXPECTED=" + config["version"]])
+
     def test_plain_tag_has_no_standard_suffix(self):
         self.assertEqual(images.local_image(18, "postgres"), "huydbui/postgres:18.7-dev")
 

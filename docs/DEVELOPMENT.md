@@ -33,6 +33,14 @@ make build-postgres-18
 make test-postgres-18
 ```
 
+The Dockerfile's global `POSTGRES_IMAGE` argument has a valid default so Docker's
+`InvalidDefaultArgInFrom` check succeeds without suppressing build checks. That
+fallback mirrors `versions.json`'s `default_major` base image; `make check` rejects
+a missing or drifting default. Update the fallback when that matrix entry changes,
+including when pinning its digest. Makefile builds always pass the selected matrix
+entry explicitly, so building another major never relies on the fallback. Keep
+using the Makefile to supply the exact expected version and extension commits.
+
 Builds are native by default. On an Apple Silicon Mac, this normally means ARM64.
 The test runner creates a unique container and two unique Docker volumes. It
 publishes no host port and never mounts a project data directory. A fresh random

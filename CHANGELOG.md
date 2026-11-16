@@ -20,3 +20,7 @@
   the macOS `/var` versus `/private/var` temporary-directory assertion failure.
 - Add real-filesystem regressions for symlinked parent directories, direct backup
   directory symlinks and PGDATA containment; production safety behavior is unchanged.
+- Give `POSTGRES_IMAGE` a valid Dockerfile default, resolving the two
+  `InvalidDefaultArgInFrom` warnings without suppressing Docker build checks.
+- Guard default/base-matrix synchronization and explicit per-major build arguments
+  with regression tests; image selection and maintenance behavior are unchanged.
