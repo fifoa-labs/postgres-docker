@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased — first implementation
+## Unreleased — startup-helper hardening
+
+- Pin official gosu 1.20 and its AMD64/ARM64 SHA-256 digests in `versions.json`.
+  It includes the patched Moby user parser 0.4.1 for CVE-2026-61801.
+- Verify downloads before execution; copy only the selected helper and its
+  source-pinned license into the shared PostgreSQL 15-18 runtime.
+- Override the inherited helper-version environment correctly and verify named
+  and numeric UID/GID switching, exit propagation, checksums and license presence
+  before every image integration run and candidate verification.
+- Add failure-path regressions and a native eight-image CI workflow for changes
+  to image inputs, tooling and tests. No registry credentials or pushes in CI.
+- Document same-version rebuilds: normal `18.7`/`18`/`latest` aliases can move to
+  the newly verified digest; separate candidate/revision receipts remain protected.
+- Preserve PostgreSQL versions, upstream entrypoint, data/backup layouts and
+  maintenance behavior. No blanket package upgrades or CVE suppressions.
+- Record security scope explicitly: this is a targeted helper fix, not a claim
+  that all findings in the initial AMD64 report are resolved. See `docs/SECURITY.md`.
+
+## Initial implementation (historical)
 
 - Fresh repository with one parameterized, multi-stage Dockerfile for PostgreSQL 15-18.
 - Plain PostgreSQL tags and separately compatibility-gated TimescaleDB variants.
@@ -12,8 +30,8 @@
 - Native local builds, disposable integration tests, two-architecture candidate
   verification and explicit promotion without rebuilding tested artifacts.
 - Standard-library regression tests, read-only CI, engineering/operational docs.
-- No images published; local development-image results and outstanding release
-  gates are recorded in `docs/VALIDATION.md`.
+- At the initial checkpoint no images had been published; its local development
+  results and then-outstanding release gates are recorded in `docs/VALIDATION.md`.
 
 ### Fixed
 

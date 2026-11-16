@@ -3,6 +3,14 @@
   "default_major": 18,
   "image_repository": "ghcr.io/fifoa-labs/postgres",
   "platforms": ["linux/amd64", "linux/arm64"],
+  "gosu": {
+    "version": "1.20",
+    "commit": "29b939aa5bd4dc588af765b8248f6e39150d2565",
+    "sha256": {
+      "amd64": "b1892636c281590f34bc63c1118f058cd9de66c4ea463772e3909672d8b302ac",
+      "arm64": "c216cb762520edb5ab0acb21cb9bc4bcc5f1544d365e8952a21514f04ea233ee"
+    }
+  },
   "wal2json": {
     "version": "2.7",
     "commit": "1fd8720d0145fba505822727c30cf0c5cc96f66f"

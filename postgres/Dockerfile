@@ -3,6 +3,17 @@
 # Makefile builds always override it with the selected matrix entry.
 ARG POSTGRES_IMAGE=docker.io/postgres:18.7-bookworm
 
+# Release assets are verified by BuildKit before COPY or execution. No downloader
+# or Go compiler is added to the runtime; only the selected binary and license.
+FROM scratch AS gosu-assets
+ARG GOSU_RELEASE
+ARG GOSU_COMMIT
+ARG GOSU_AMD64_SHA256
+ARG GOSU_ARM64_SHA256
+ADD --checksum=sha256:${GOSU_AMD64_SHA256} https://github.com/tianon/gosu/releases/download/${GOSU_RELEASE}/gosu-amd64 /gosu-amd64
+ADD --checksum=sha256:${GOSU_ARM64_SHA256} https://github.com/tianon/gosu/releases/download/${GOSU_RELEASE}/gosu-arm64 /gosu-arm64
+ADD https://raw.githubusercontent.com/tianon/gosu/${GOSU_COMMIT}/LICENSE /gosu-LICENSE
+
 # Compile native code against the EXACT server headers, never a floating APT version.
 FROM ${POSTGRES_IMAGE} AS build-dependencies
 USER root
@@ -26,6 +37,8 @@ RUN set -eu; \
     install -D -m644 LICENSE /out/usr/local/share/licenses/wal2json/LICENSE
 
 FROM ${POSTGRES_IMAGE} AS postgres
+ARG TARGETARCH
+ARG GOSU_RELEASE
 ARG POSTGRES_EXPECTED
 ARG WAL2JSON_COMMIT
 ARG REVISION=uncommitted
@@ -34,9 +47,17 @@ LABEL org.opencontainers.image.title="PostgreSQL with maintenance tools" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.version="${POSTGRES_EXPECTED}" \
       io.fifoa.postgres.variant="postgres" \
-      io.fifoa.wal2json.commit="${WAL2JSON_COMMIT}"
+      io.fifoa.wal2json.commit="${WAL2JSON_COMMIT}" \
+      io.fifoa.gosu.version="${GOSU_RELEASE}"
 USER root
+# Avoid shadowing a build ARG with the base image's inherited GOSU_VERSION.
+ENV GOSU_VERSION=${GOSU_RELEASE}
+COPY --from=gosu-assets --chmod=0755 /gosu-${TARGETARCH} /usr/local/bin/gosu
+COPY --from=gosu-assets --chmod=0644 /gosu-LICENSE /usr/local/share/licenses/gosu/LICENSE
 RUN set -eu; \
+    test "$(gosu --version | cut -d ' ' -f 1)" = "$GOSU_VERSION"; \
+    test "$(gosu postgres id -u)" = "$(id -u postgres)"; \
+    test "$(gosu postgres id -g)" = "$(id -g postgres)"; \
     apt-get update; \
     apt-get install -y --no-install-recommends python3; \
     rm -rf /var/lib/apt/lists/*; \
