@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import gzip
 import hashlib
 import json
 import os
@@ -195,6 +196,49 @@ SELECT json_build_object(
 """
 
 
+# Portable backup is opt-in. It never modifies the source database.
+PORTABLE_TIMESCALE_SQL = """
+WITH extension AS (SELECT oid FROM pg_extension WHERE extname='timescaledb'),
+ members AS (
+   SELECT d.classid, d.objid FROM pg_depend d, extension e
+   WHERE d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid AND d.deptype='e'
+ ),
+ external_deps AS (
+   SELECT 1 FROM pg_depend d JOIN members m
+     ON d.refclassid=m.classid AND d.refobjid=m.objid
+   WHERE d.deptype='n' AND NOT EXISTS (
+     SELECT 1 FROM pg_depend owned, extension e
+     WHERE owned.classid=d.classid AND owned.objid=d.objid
+       AND owned.refclassid='pg_extension'::regclass AND owned.refobjid=e.oid
+       AND owned.deptype='e'
+   )
+ )
+SELECT json_build_object(
+ 'hypertables', (SELECT count(*) FROM _timescaledb_catalog.hypertable),
+ 'custom_jobs', (SELECT count(*) FROM timescaledb_information.jobs
+                 WHERE proc_schema NOT IN ('_timescaledb_functions', '_timescaledb_internal')),
+ 'external_dependencies', (SELECT count(*) FROM external_deps)
+);
+"""
+
+
+def portable_extensions(config: Config, env: dict[str, str], info: dict, portable: bool) -> tuple[dict, dict]:
+    """Return exported and explicitly omitted extension versions."""
+    installed = dict(info["extensions"])
+    if not portable or "timescaledb" not in installed:
+        return installed, {}
+    if info["server_version_num"] // 10000 < 17:
+        raise MaintenanceError("Portable TimescaleDB export requires PostgreSQL 17+ pg_dump --exclude-extension; "
+                               "use an extension-aware target for PostgreSQL 15/16.")
+    usage = json.loads(query(config.database, env, PORTABLE_TIMESCALE_SQL))
+    if usage["hypertables"] or usage["external_dependencies"] or usage["custom_jobs"]:
+        raise MaintenanceError("TimescaleDB is in use (hypertables, custom jobs, or dependent objects); "
+                               "portable export refused. Keep an extension-aware backup.")
+    log("PORTABLE EXPORT: omitting unused TimescaleDB from this backup only; source database is unchanged.")
+    omitted = {"timescaledb": installed.pop("timescaledb")}
+    return installed, omitted
+
+
 def query(database: str, env: dict[str, str], sql: str) -> str:
     return run(["psql", "-X", "--no-password", "-qAt", "--set=ON_ERROR_STOP=1",
                 "--dbname=" + db_connection(database)], env, sql).strip()
@@ -207,11 +251,12 @@ def source_info(config: Config, env: dict[str, str]) -> dict:
     return result
 
 
-def backup(config: Config) -> None:
+def backup(config: Config, portable: bool = False) -> None:
     env = config.connection_env()
     compression = integer(config.env.get("BACKUP_COMPRESSION", "6"), "BACKUP_COMPRESSION", 0, 9)
     with lock(config.directory, create=True):
         info = source_info(config, env)
+        exported, omitted = portable_extensions(config, env, info, portable)
         dump_version = run(["pg_dump", "--version"], env).strip()
         match = re.search(r"\b(\d+)\.\d+", dump_version)
         if not match or int(match[1]) != info["server_version_num"] // 10000:
@@ -224,9 +269,11 @@ def backup(config: Config) -> None:
         try:
             with tempfile.TemporaryDirectory(prefix=".backup-", dir=config.directory) as temporary:
                 archive = Path(temporary) / "archive.dump"
-                run(["pg_dump", "--no-password", "--format=custom", "--create",
-                     f"--compress={compression}", "--dbname=" + db_connection(config.database),
-                     "--file=" + str(archive)], env)
+                arguments = ["pg_dump", "--no-password", "--format=custom", "--create", f"--compress={compression}"]
+                if omitted:
+                    arguments.append("--exclude-extension=timescaledb")
+                arguments += ["--dbname=" + db_connection(config.database), "--file=" + str(archive)]
+                run(arguments, env)
                 archive.chmod(0o600)
                 if not archive.stat().st_size:
                     raise MaintenanceError("pg_dump produced an empty archive.")
@@ -235,7 +282,8 @@ def backup(config: Config) -> None:
                 split_toc(run(["pg_restore", "--create", "--list", str(archive)], env))
                 if source_info(config, env) != info:
                     raise MaintenanceError("Database roles/extensions/version changed during backup; retry without concurrent DDL.")
-                metadata = dict(info, schema=1, archive=name, prefix=config.prefix,
+                metadata = dict(info, extensions=exported, excluded_extensions=omitted,
+                                schema=1, archive=name, prefix=config.prefix,
                                 created_at=timestamp.isoformat(), pg_dump_version=dump_version,
                                 bytes=archive.stat().st_size, sha256=digest(archive))
                 pending = Path(temporary) / "manifest.json"
@@ -284,6 +332,11 @@ def load_backup(directory: Path, name: str) -> tuple[Path, dict]:
         if not isinstance(metadata["extensions"], dict) or not all(
                 isinstance(k, str) and isinstance(v, str) for k, v in metadata["extensions"].items()):
             raise ValueError("invalid extensions")
+        excluded = metadata.get("excluded_extensions", {})
+        if not isinstance(excluded, dict) or any(
+                k != "timescaledb" or not isinstance(v, str) or not v or k in metadata["extensions"]
+                for k, v in excluded.items()):
+            raise ValueError("invalid excluded extensions")
         if dt.datetime.fromisoformat(metadata["created_at"]).tzinfo is None:
             raise ValueError("missing timestamp timezone")
     except (ValueError, TypeError, KeyError) as exc:
@@ -372,6 +425,70 @@ def split_toc(toc: str) -> tuple[str, str]:
     return "\n".join(database) + "\n", "".join(line + "\n" for line in objects)
 
 
+def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool) -> None:
+    """Restore complete legacy pg_dump SQL, without editing its SQL statements."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.sql\.gz", name):
+        raise MaintenanceError("Supply a plain backup filename ending in .sql.gz, not a path.")
+    maintenance = config.env.get("POSTGRES_MAINTENANCE_DB", "postgres")
+    with lock(config.directory):
+        archive = config.directory / name
+        if regular(archive).st_size == 0:
+            raise MaintenanceError("Empty SQL backup; database unchanged.")
+        with tempfile.TemporaryDirectory(prefix=".restore-", dir=config.directory) as temporary:
+            sql_path = Path(temporary) / "legacy.sql"
+            header = bytearray()
+            timescale = False
+            try:
+                with gzip.open(archive, "rb") as reader, sql_path.open("wb") as output:
+                    carry = b""
+                    for chunk in iter(lambda: reader.read(1024 * 1024), b""):
+                        if len(header) < 8192:
+                            header.extend(chunk[:8192 - len(header)])
+                        if b"timescaledb" in (carry + chunk).lower():
+                            timescale = True
+                        carry = chunk[-12:].lower()
+                        output.write(chunk)
+            except (OSError, EOFError) as exc:
+                raise MaintenanceError(f"Invalid or truncated gzip SQL backup; database unchanged: {exc}") from exc
+            if not sql_path.stat().st_size or b"PostgreSQL database dump" not in header:
+                raise MaintenanceError("Not a recognized pg_dump SQL backup; database unchanged.")
+            found = re.search(rb"-- Dumped from database version (\d+)\.(\d+)", header)
+            if not found:
+                raise MaintenanceError("SQL backup lacks a PostgreSQL version header; database unchanged.")
+            target = json.loads(query(maintenance, env, TARGET_SQL))
+            if int(found[1]) != target["server_version_num"] // 10000 or (
+                    int(found[1]) * 10000 + int(found[2]) > target["server_version_num"]):
+                raise MaintenanceError("SQL dump and target PostgreSQL major versions differ, or target minor version is older; database unchanged.")
+            if not target["can_create"]:
+                raise MaintenanceError("Restore role needs CREATEDB; database unchanged.")
+            preloaded = {value.strip().strip('"') for value in target.get("preload", "").split(",")}
+            if timescale and ("timescaledb" not in target["extensions"] or
+                              "timescaledb" not in preloaded):
+                raise MaintenanceError("Legacy SQL contains TimescaleDB references. This plain image cannot restore it. "
+                                       "Make a fresh 'backup --portable' on the Timescale-enabled source; "
+                                       "original backup and target database are unchanged.")
+            log(f"WARNING: replacing {config.database!r} from legacy SQL {name}; "
+                "database-level properties and roles are not included in legacy pg_dump SQL.")
+            if not yes:
+                if not sys.stdin.isatty():
+                    raise MaintenanceError("No interactive terminal. Use --yes --confirm-db DATABASE deliberately.")
+                if input(f"Type the exact database name {config.database!r} to continue: ") != config.database:
+                    raise MaintenanceError("Restore cancelled; database unchanged.")
+            run(["dropdb", "--no-password", "--if-exists",
+                 "--maintenance-db=" + db_connection(maintenance), "--", config.database], env)
+            try:
+                user = env["PGUSER"]
+                run(["createdb", "--no-password", "--maintenance-db=" + db_connection(maintenance),
+                     "--owner=" + user, "--template=template0", "--", config.database], env)
+                run(["psql", "-X", "--no-password", "--set=ON_ERROR_STOP=1",
+                     "--dbname=" + db_connection(config.database), "--file=" + str(sql_path)], env)
+                query(config.database, env, "ANALYZE;")
+            except BaseException:
+                log("RESTORE FAILED after database replacement began. Target may be partial; backup is untouched.")
+                raise
+    log("Legacy SQL restore completed successfully.")
+
+
 def restore(config: Config, name: str, yes: bool, confirmed_database: str | None) -> None:
     maintenance = config.env.get("POSTGRES_MAINTENANCE_DB", "postgres")
     if config.database in {"postgres", "template0", "template1", maintenance}:
@@ -381,6 +498,9 @@ def restore(config: Config, name: str, yes: bool, confirmed_database: str | None
     if confirmed_database is not None and not yes:
         raise MaintenanceError("--confirm-db is only used together with --yes.")
     env = config.connection_env()
+    if name.endswith(".sql.gz"):
+        restore_legacy_sql(config, name, env, yes)
+        return
     with lock(config.directory):
         archive, metadata = load_backup(config.directory, name)
         if metadata["database"] != config.database:
@@ -472,6 +592,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         program = arguments.pop(0)
     parser = argparse.ArgumentParser(prog=program, description=__doc__)
+    if program == "backup":
+        parser.add_argument("--portable", action="store_true",
+                            help="Omit unused TimescaleDB from the archive; source database unchanged.")
     if program == "backups":
         parser.add_argument("--json", action="store_true", help="Machine-readable completed backup metadata.")
     if program == "restore":
@@ -486,7 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = Config.load()
         if program == "backup":
-            backup(config)
+            backup(config, args.portable)
         elif program == "backups":
             backups(config, args.json)
         elif program == "restore":
