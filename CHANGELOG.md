@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — simple stable publishing (PR #4, not merged)
+
+- Add `make publish` for all four majors and `make publish-postgres-15|16|17|18`
+  for one major; keep `make build-postgres-*` local-only.
+- Publish pinned AMD64/ARM64 builds directly to stable version/major tags;
+  only PostgreSQL 18 updates `latest`. Keep provenance and SBOM generation.
+- Remove RC tags, release IDs and confirmation flags from the recommended path.
+  Legacy candidate/verify/promote commands remain in code for compatibility.
+- Keep `make push` as an image-publishing compatibility alias; Git operations
+  are separate. No automated registry deletion or deployment is performed.
+- Add tests for stable tag selection. Maintainer reports 147 unit tests and
+  `make pre-push` passing on `fix/simple-push-no-rc` on November 15/16, 2026.
+- No claim of new GHCR publication, post-push two-platform integration or
+  successful CI for this PR. PG 18.7 was promoted separately earlier.
+
 ## Unreleased — startup-helper hardening
 
 - Pin official gosu 1.20 and its AMD64/ARM64 SHA-256 digests in `versions.json`.
