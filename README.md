@@ -11,9 +11,9 @@ PostgreSQL/platform results and their evidence boundaries, and
 [image security](docs/SECURITY.md) for the startup-helper update and remaining
 security review. No running databases are changed by checking out this repository.
 
-## Publish images (simple workflow — pending PR #4 merge)
+## Publish images (simple workflow)
 
-After merging PR #4 and updating local `main`, use **one command**:
+With up-to-date local `main`, use **one command**:
 
 ```bash
 make publish-postgres-18  # PostgreSQL 18.7, 18 and latest
@@ -243,3 +243,5 @@ after review and explicit maintainer approval. Legacy candidate/verify/promote
 commands remain available but are not required. Publishing verifies the registry
 manifest, not runtime behavior of each published architecture; see
 [Releasing](docs/RELEASING.md) and [Validation](docs/VALIDATION.md).
+
+Legacy `huydbui/postgres` SQL gzip backups can now be read by `restore`, but a plain image cannot restore TimescaleDB-dependent SQL. For unused TimescaleDB, create a fresh opt-in `backup --portable` on a compatible 17/18 source, then test restoring into a disposable plain Fifoa instance. See [operations](docs/OPERATIONS.md#interoperability-with-legacy-huydbuipostgres).
