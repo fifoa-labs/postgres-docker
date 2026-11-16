@@ -1,5 +1,10 @@
 # Backup, restore and retention
 
+Image publication (`make publish` or `make publish-postgres-<major>`) only
+updates GHCR tags; it never restarts services, changes databases, modifies
+volumes, runs restore, or removes backups. Deployments and recovery remain
+separate, explicitly controlled operations.
+
 ## Connection and storage configuration
 
 | Variable | Meaning / default |
