@@ -73,7 +73,7 @@ class ImageTests(unittest.TestCase):
         self.assertIn("--sbom=true", command)
 
     def test_simple_push_uses_only_stable_tags(self):
-        with mock.patch.object(images, "execute") as execute, mock.patch.object(images, "build_command", return_value=["docker", "buildx", "build", "--tag", "repo:15.20", "--push", "."]):
+        with mock.patch.object(images, "execute", return_value="") as execute, mock.patch.object(images, "build_command", return_value=["docker", "buildx", "build", "--tag", "repo:15.20", "--push", "."]):
             images.push([15])
         build = [c.args[0] for c in execute.call_args_list if c.args[0][:3] == ["docker", "buildx", "build"]]
         self.assertEqual(len(build), 1)
@@ -83,7 +83,7 @@ class ImageTests(unittest.TestCase):
 
     def test_simple_push_latest_only_for_default_major(self):
         for major in (17, 18):
-            with self.subTest(major=major), mock.patch.object(images, "execute") as execute, mock.patch.object(images, "build_command", return_value=["docker", "buildx", "build", "--push", "."]):
+            with self.subTest(major=major), mock.patch.object(images, "execute", return_value="") as execute, mock.patch.object(images, "build_command", return_value=["docker", "buildx", "build", "--push", "."]):
                 images.push([major])
             build = [c.args[0] for c in execute.call_args_list if c.args[0][:3] == ["docker", "buildx", "build"]][0]
             self.assertEqual("ghcr.io/fifoa-labs/postgres:latest" in build, major == 18)
