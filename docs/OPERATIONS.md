@@ -44,7 +44,7 @@ docker compose exec -T postgres backups --json
 `backup` takes a consistent logical dump of the entire selected database, without
 filtering schemas, tables, ownership or grants. It uses `pg_dump --format=custom`
 and preserves stderr warnings. It is not table-by-table export or a data-only dump.
-No portable or parallel modes are included.
+An explicit `backup --portable` mode is available for PostgreSQL 17/18 sources where TimescaleDB is installed but unused; parallel mode is not included.
 
 Names include the configured prefix, a readable database slug with an identity
 hash, UTC time with microseconds, and a random identifier. Multiple backups in one
@@ -155,3 +155,42 @@ an independent off-host copy. Retention by count is not a recovery-point policy.
 - PostgreSQL: https://www.postgresql.org/docs/18/app-pgrestore.html
 - PostgreSQL: https://www.postgresql.org/docs/18/backup.html
 - Timescale logical backup: https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup
+
+
+## Interoperability with legacy huydbui/postgres
+
+The default `backup` continues to produce a **complete** managed `.dump` and
+`.dump.json` manifest, preserving installed extensions. The `restore` command
+additionally accepts legacy `pg_dump` `.sql.gz` files from the **same PostgreSQL
+major version**, provided the target minor version is not older. Legacy plain SQL
+lacks a managed integrity manifest and database-level properties; keep source
+backups intact and test on an isolated target.
+
+To migrate a database where TimescaleDB was automatically installed but unused,
+run `backup --portable` on the updated legacy image (PostgreSQL 17/18), copy
+the resulting `.sql.gz` to Fifoa's `/backups`, and test restoring it there:
+
+```bash
+backup --portable
+restore backup_YYYY_MM_DDTHH_MM_SS.sql.gz --yes --confirm-db my_database
+```
+
+Fifoa's `backup --portable` also supports PostgreSQL 17/18 sources with installed
+TimescaleDB. It uses `pg_dump --exclude-extension=timescaledb` after checking
+for hypertables, custom TimescaleDB jobs, and dependencies on extension objects.
+It never alters the source database. The managed `.dump.json` manifest records
+`excluded_extensions` independently from extensions required by restoration.
+
+This is **not** an automatic conversion guarantee. Verify the resulting export
+on a disposable plain Fifoa instance and compare application schema, rows,
+sequences, large objects, ownership and grants. PostgreSQL 15 and 16 lack native
+`pg_dump --exclude-extension`; a portable export with installed TimescaleDB is
+refused. Use an extension-aware target or plan a separate controlled migration.
+
+Historic `.sql.gz` files containing TimescaleDB and managed `.dump` archives
+whose manifest lists TimescaleDB still require a compatible TimescaleDB image.
+Restore never silently removes the extension from existing backup files.
+Both restore paths perform preflight checks before database replacement, but
+once replacement begins a SQL or permission error can leave a partial target.
+Stop applications, preserve independent backups, and validate a complete
+restore off-production before changing a live database.
