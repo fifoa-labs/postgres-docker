@@ -45,7 +45,7 @@ class ImageTests(unittest.TestCase):
                                      ["POSTGRES_EXPECTED=" + config["version"]])
 
     def test_plain_tag_has_no_standard_suffix(self):
-        self.assertEqual(images.local_image(18, "postgres"), "huydbui/postgres:18.7-dev")
+        self.assertEqual(images.local_image(18, "postgres"), "ghcr.io/fifoa-labs/postgres:18.7-dev")
 
     def test_every_plain_build_is_local_only(self):
         for major in (15, 16, 17, 18):
@@ -119,15 +119,15 @@ class ImageTests(unittest.TestCase):
                 images.promote(18, "postgres")
 
     def test_promotion_uses_tested_digest_without_rebuilding(self):
-        receipt = {"verified": ["linux/amd64", "linux/arm64"], "repository": "huydbui/postgres",
+        receipt = {"verified": ["linux/amd64", "linux/arm64"], "repository": "ghcr.io/fifoa-labs/postgres",
                    "version": "18.7", "release": "20261115.1", "digest": "sha256:" + "a" * 64}
         with mock.patch.object(images, "load_receipt", return_value=(Path("unused"), receipt)), mock.patch.object(images, "require_new_tag"), mock.patch.object(images, "execute") as execute, contextlib.redirect_stdout(io.StringIO()):
             images.promote(18, "postgres")
         command = execute.call_args.args[0]
         self.assertEqual(command[:4], ["docker", "buildx", "imagetools", "create"])
-        self.assertEqual(command[-1], "huydbui/postgres@" + receipt["digest"])
-        self.assertIn("huydbui/postgres:18.7-r20261115.1", command)
-        self.assertIn("huydbui/postgres:latest", command)
+        self.assertEqual(command[-1], "ghcr.io/fifoa-labs/postgres@" + receipt["digest"])
+        self.assertIn("ghcr.io/fifoa-labs/postgres:18.7-r20261115.1", command)
+        self.assertIn("ghcr.io/fifoa-labs/postgres:latest", command)
 
 
 if __name__ == "__main__":

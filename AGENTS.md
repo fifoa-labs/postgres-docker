@@ -12,6 +12,9 @@ commands are exactly `backup`, `backups`, `restore`, and `remove-old-backups`.
 No portable or parallel command families. Preserve `/backups`, `POSTGRES_*`
 connection settings, and simple `make build-postgres-15` through `-18` targets.
 
+The default output repository is `ghcr.io/fifoa-labs/postgres`, owned by the
+GitHub organization. Keep image references and publishing docs aligned with
+`versions.json`; upstream `docker.io/postgres` base images are a separate input.
 Plain images have no `-standard`, `-base`, or `-core` tag suffix. TimescaleDB is
 optional and has the `-timescaledb` suffix. Never turn on an unverified matrix
 combination, silently install a floating extension version, or bypass PostgreSQL

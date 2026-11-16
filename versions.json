@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "default_major": 18,
-  "image_repository": "huydbui/postgres",
+  "image_repository": "ghcr.io/fifoa-labs/postgres",
   "platforms": ["linux/amd64", "linux/arm64"],
   "wal2json": {
     "version": "2.7",

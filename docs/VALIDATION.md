@@ -22,12 +22,18 @@ release attestations; release candidates must be verified independently by diges
 
 ## Completed local integration matrix
 
-| PostgreSQL | Development image | linux/arm64 | linux/amd64 |
+| PostgreSQL | Development tag (previous registry) | linux/arm64 | linux/amd64 |
 | --- | --- | --- | --- |
-| 18.7 | `huydbui/postgres:18.7-dev` | Passed | Passed |
-| 17.12 | `huydbui/postgres:17.12-dev` | Passed | Passed |
-| 16.16 | `huydbui/postgres:16.16-dev` | Passed | Passed |
-| 15.20 | `huydbui/postgres:15.20-dev` | Passed | Passed |
+| 18.7 | `18.7-dev` | Passed | Passed |
+| 17.12 | `17.12-dev` | Passed | Passed |
+| 16.16 | `16.16-dev` | Passed | Passed |
+| 15.20 | `15.20-dev` | Passed | Passed |
+
+These runs used the previous personal registry namespace at the implementation
+checkpoint above. Only the tag portion is shown to avoid presenting obsolete
+image references as current instructions. The exact historical references remain
+in that commit and the original session output; they have not been relabeled as
+GHCR test results.
 
 PostgreSQL 18's first successful ARM64 run reported `(native)`; its startup logs
 identified `aarch64`. The remaining runs explicitly selected the platform. AMD64
@@ -83,6 +89,16 @@ Follow [Releasing](RELEASING.md) for the remaining release requirements. Do not
 edit candidate receipts or mark release verification complete using these local
 results. A subsequent build can differ because base tags and package repositories
 are mutable. Record scans and verification against the actual candidate artifacts.
+
+## Registry namespace change
+
+Subsequent development uses `ghcr.io/fifoa-labs/postgres`, configured in
+`versions.json`. This changes output names, not PostgreSQL packages, maintenance
+behavior or backup formats. The eight passes above still describe their original
+artifacts, not published GHCR images. A new GHCR candidate needs its own build,
+registry authentication, read permissions, digest verification and release receipt.
+Do not transfer earlier candidate verification between repositories or edit old
+receipts to make them match. See [Releasing](RELEASING.md).
 
 ## Local workspace notes
 

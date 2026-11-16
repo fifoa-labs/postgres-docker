@@ -5,6 +5,50 @@ four separate operations. None happens automatically as a side effect of another
 The Makefile is the supported interface. Registry commands require an explicit
 confirmation, a release identifier, clean main and a commit matching GitHub main.
 
+## GHCR access and first publication
+
+The default image repository is **`ghcr.io/fifoa-labs/postgres`**, configured in
+`versions.json`. Keep the `ghcr.io` hostname: an unqualified image name targets
+Docker Hub instead. The source repository remains `fifoa-labs/postgres-docker`.
+Official PostgreSQL base-image references are build inputs, not output destinations.
+
+For local publication, use a GitHub personal access token **(classic)** with
+`write:packages` and an account permitted to create/write packages in `fifoa-labs`.
+If the organization requires SSO, authorize the token for it. Use `read:packages`
+and package read access on machines that only pull private images. Do not request
+`delete:packages` for this workflow. Authenticate with your own GitHub username,
+not the organization name:
+
+```bash
+docker login ghcr.io --username YOUR_GITHUB_USERNAME
+```
+
+Replace `YOUR_GITHUB_USERNAME`; enter the token at Docker's password prompt.
+Do not put it in command arguments, Git, build arguments, receipts or chat.
+For automation, supply it from a secret store through `--password-stdin`.
+Git authentication and a prior Docker Hub login do not authenticate GHCR.
+
+New GHCR packages default to private. Confirm intended package visibility and
+organization/team/machine access after the first publication; this repository
+does not change those settings. The Dockerfile already has the
+`org.opencontainers.image.source` label pointing to the source repository to
+associate the package when published. Organization policy can affect permissions
+and inheritance. Public pulls do not require authentication; private pulls do.
+
+Before publication, unset any obsolete shell `IMAGE_REPOSITORY` override to use
+the matrix default, then inspect `make matrix`. An intentional override must be
+consistent for candidate, verify and promote. Authorization errors are not proof
+that a tag is absent: resolve credentials/permissions rather than bypassing the
+existing no-overwrite guard.
+
+Changing the output repository does not rename running containers/local tags or
+move existing registry packages. Old release receipts belong to their original
+repository, commit and matrix; do not edit or reuse them for GHCR verification.
+Use a fresh release identifier after this change and preserve earlier receipts.
+Build/push a new GHCR candidate and verify its returned digest on both architectures
+before promotion or project testing. The previous development-image matrix is
+not evidence of GHCR authentication, publication or pull permissions.
+
 ## Before a release
 
 Review the relevant PostgreSQL release notes and each native extension's
@@ -31,7 +75,7 @@ release receipt and BuildKit provenance/SBOM with the released image.
 
 The following is a procedure, NOT an instruction to publish the first batch now.
 Use a new `YYYYMMDD.N` identifier for every attempt that creates a new candidate.
-Authenticate to your registry separately; never commit registry credentials.
+Authenticate to GHCR as above; never commit registry credentials.
 
 ```bash
 make candidate-postgres-18 RELEASE=20261115.1 CONFIRM=publish
@@ -43,6 +87,9 @@ Candidate builds push a uniquely named `-rc-...` multi-architecture image with
 provenance and an SBOM. They do not move production aliases. The exact returned
 digest, source commit, version matrix hash and verification status are saved under
 `.artifacts/`; keep this receipt on the machine performing the release.
+A candidate tag has the form
+`ghcr.io/fifoa-labs/postgres:<version>-rc-<release>-<commit-prefix>`.
+The `candidate` and `verify` commands leave normal release aliases unchanged.
 
 Verify runs the actual container suite against THAT digest on AMD64 and ARM64.
 Docker Desktop may provide emulation for the other platform; a daemon without
@@ -54,10 +101,10 @@ It uses `docker buildx imagetools create` from the tested digest: no rebuild.
 For PostgreSQL 18, approved aliases include:
 
 ```text
-huydbui/postgres:<version>-r<release>
-huydbui/postgres:<version>
-huydbui/postgres:18
-huydbui/postgres:latest
+ghcr.io/fifoa-labs/postgres:<version>-r<release>
+ghcr.io/fifoa-labs/postgres:<version>
+ghcr.io/fifoa-labs/postgres:18
+ghcr.io/fifoa-labs/postgres:latest
 ```
 
 Other majors do not change `latest`. Optional variants use `-timescaledb` in
@@ -67,6 +114,20 @@ registry permissions must prevent unrelated writers from overwriting them.
 
 Do not bypass the compatibility gate to publish TimescaleDB. No GitHub Actions
 workflow in this repository logs into a registry or publishes an image.
+
+## Pull the verified candidate
+
+After candidate verification passes, authenticate each project-test machine as
+needed, then use the receipt's exact digest:
+
+```text
+docker pull ghcr.io/fifoa-labs/postgres@sha256:<verified-digest>
+```
+
+The digest is a placeholder, not a published artifact. Use the same fully qualified
+reference in an isolated project Compose configuration. Do not promote stable
+aliases as a prerequisite for testing. Review the deployment precautions below
+before attaching any existing database or backup volume.
 
 ## Deploy separately
 
@@ -93,3 +154,5 @@ separate migration strategy and must not reuse an incompatible data directory.
 - Official image contracts: https://hub.docker.com/_/postgres
 - wal2json source/releases: https://github.com/eulerto/wal2json/releases
 - Output-plugin allowlist: https://www.postgresql.org/docs/18/runtime-config-replication.html
+
+- GitHub Container Registry: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
