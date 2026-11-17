@@ -238,6 +238,15 @@ their identical maintenance engine copies together. No image publication or
 application migration is implied by these source changes.
 
 
+Both updated image families now scope cleanup to their own formats:
+legacy `huydbui/postgres` retention selects only timestamped legacy
+`.sql.gz` files for its configured prefix and defaults to a dry run,
+while FIFOA retention selects only validated matching managed
+`.dump`/`.dump.json` pairs. Neither should ever delete a different
+family's backup, transfer archives, directories, or lock files.
+Verify existing scheduled maintenance before switching images because
+the legacy retention default has changed from immediate deletion to preview.
+
 ## Disposable cross-image integration drill
 
 The repository provides `tools/check_image_interop.py` to exercise an
