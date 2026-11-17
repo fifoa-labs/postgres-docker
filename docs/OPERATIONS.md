@@ -96,10 +96,13 @@ default version must match the source version. Explicit extension migrations are
 outside this restore operation. Source and target should use matching tested
 image versions, with the target on the same or a newer patch in the same major.
 
-Only managed custom archives with their manifests are accepted. Arbitrary dumps
-and `.sql.gz` files are outside this fresh toolkit's contract. Existing files are
-left untouched; use the original tooling in an isolated recovery environment when
-recovering an older backup format.
+Managed custom archives (`.dump` + matching `.dump.json`) are the primary,
+fully validated format. The compatibility reader also accepts historical
+`huydbui/postgres` plain `.sql.gz` files from the same PostgreSQL major.
+Unlike managed archives, historical SQL files have no manifest, checksum,
+verifiable database identity, roles inventory or extension-version metadata.
+Inspect the trusted source and test on an isolated target before any real restore.
+Neither format bypasses the exact database confirmation requirement.
 
 **Only restore trusted backups.** SHA-256 detects accidental damage; it is not a
 signature and does not prevent an attacker who can replace both files. PostgreSQL
@@ -194,3 +197,42 @@ Both restore paths perform preflight checks before database replacement, but
 once replacement begins a SQL or permission error can leave a partial target.
 Stop applications, preserve independent backups, and validate a complete
 restore off-production before changing a live database.
+
+
+### Legacy SQL containing TimescaleDB
+
+Plain `pg_dump` SQL includes an extension declaration but **does not encode its
+installed TimescaleDB version**. The restore command deliberately refuses to
+guess. Obtain the source's actual `pg_extension.extversion` from its database
+or a trusted contemporaneous record, and restore only on a TimescaleDB-enabled
+image offering and preloading that exact extension version:
+
+```bash
+restore historical.sql.gz --legacy-timescaledb-version SOURCE_VERSION
+```
+
+Use `--yes --confirm-db DATABASE` only for an explicitly approved, isolated
+noninteractive operation. The engine verifies source-version availability and
+preloading before any database replacement. It initializes TimescaleDB at that
+version, calls `timescaledb_pre_restore()` before SQL replay and
+`timescaledb_post_restore()` only following successful replay. If replay
+fails, the database may be partial and left in restore mode; **never** treat
+failure as automatic rollback or manually reenable workers.
+
+The check recognizes extension declarations in the SQL, not arbitrary words
+appearing in application data or comments. However, plain SQL is not a
+tamper-proof format and we cannot verify its original database name. Real
+TimescaleDB image and extension upgrade tests are blocked until a verified
+upstream release; do not use synthetic unit tests as production approval.
+
+### Cross-image release gate
+
+For each supported major, verify these paths using **disposable** containers
+and representative data: legacy `.sql.gz` to FIFOA; managed `.dump` from
+FIFOA to the updated legacy image; managed `.dump` from the updated legacy
+image to FIFOA; and the ordinary same-image path. Test data, sequences,
+ownership, grants, roles, extensions and failure-before-drop. Check TimescaleDB
+and PostgreSQL major/minor support explicitly; plain images cannot faithfully
+restore a backup containing TimescaleDB. Both projects must update and test
+their identical maintenance engine copies together. No image publication or
+application migration is implied by these source changes.
