@@ -505,7 +505,8 @@ def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool
                     # The dump itself uses CREATE EXTENSION IF NOT EXISTS. Precreate
                     # the source version and disable background work before replay.
                     query(config.database, env, "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION "
-                          + sql_literal(timescale_version) + "; SELECT timescaledb_pre_restore();")
+                          + sql_literal(timescale_version) + ";")
+                    query(config.database, env, "SELECT timescaledb_pre_restore();")
                 run(["psql", "-X", "--no-password", "--set=ON_ERROR_STOP=1",
                      "--dbname=" + db_connection(config.database), "--file=" + str(sql_path)], env)
                 if timescale:
@@ -573,7 +574,8 @@ def restore(config: Config, name: str, yes: bool, confirmed_database: str | None
                 timescale = metadata["extensions"].get("timescaledb")
                 if timescale:
                     query(config.database, env, "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION "
-                          + sql_literal(timescale) + "; SELECT timescaledb_pre_restore();")
+                          + sql_literal(timescale) + ";")
+                    query(config.database, env, "SELECT timescaledb_pre_restore();")
                 if objects_toc:
                     run(["pg_restore", "--no-password", "--exit-on-error",
                          "--dbname=" + db_connection(config.database), "--use-list=" + str(object_list), str(archive)], env)
