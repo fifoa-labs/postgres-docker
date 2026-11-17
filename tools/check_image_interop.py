@@ -71,6 +71,8 @@ def version(container: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--major", type=int, choices=(15, 16, 17, 18), required=True,
+                        help="PostgreSQL major version shared by both images.")
     parser.add_argument("--legacy-image", required=True,
                         help="Locally available updated huydbui/postgres image.")
     parser.add_argument("--fifoa-image", required=True,
@@ -109,10 +111,9 @@ def main() -> int:
                 docker("volume", "create", name)
                 created_volumes.append(name)
             for index, image in enumerate((args.legacy_image, args.fifoa_image)):
-                mount = "/var/lib/postgresql" if image is not None else ""
-                # Each major is isolated; PG15-17 use /data, PG18 uses the parent.
-                # Both tags must resolve to the same major; detect it after startup.
-                # PG18 is used by default, with an explicit override below if needed.
+                mount = ("/var/lib/postgresql" if args.major == 18
+                         else "/var/lib/postgresql/data")
+                # Each major gets its official data-directory mount contract.
                 docker("run", "-d", "--rm", "--pull=never", "--network=none",
                        "--name", containers[index], "--env-file", str(credentials),
                        "--mount", f"type=volume,src={volumes[index]},dst={mount}",
@@ -123,8 +124,8 @@ def main() -> int:
                 ready(name)
             legacy, fifoa = containers
             old_version, new_version = version(legacy), version(fifoa)
-            if old_version // 10000 != new_version // 10000:
-                raise CompatibilityError("Source and destination PostgreSQL majors differ.")
+            if old_version // 10000 != args.major or new_version // 10000 != args.major:
+                raise CompatibilityError("Image PostgreSQL majors do not match --major.")
             if new_version < old_version:
                 raise CompatibilityError("FIFOA image is older than the legacy source.")
 
@@ -146,13 +147,16 @@ def main() -> int:
             psql(fifoa, "compatdb",
                  "CREATE TABLE public.restore_guard (token integer); "
                  "INSERT INTO public.restore_guard VALUES (99);")
-            reject = docker("exec", fifoa, "restore", full_name, "--yes",
-                            "--confirm-db", "compatdb", check=False)
+            rejected = subprocess.run(
+                ["docker", "exec", fifoa, "restore", full_name,
+                 "--yes", "--confirm-db", "compatdb"],
+                capture_output=True, text=True, check=False,
+            )
+            if rejected.returncode == 0:
+                raise CompatibilityError("Full TimescaleDB SQL was accepted by a plain target.")
             guard = psql(fifoa, "compatdb", "SELECT token FROM public.restore_guard;")
             if guard != "99":
                 raise CompatibilityError("Legacy full-backup preflight modified the target.")
-            # Nonzero exit must be observed independently of whether stdout is empty.
-            # A successfully restored full backup would have dropped restore_guard.
             print("PASS legacy full SQL cannot silently replace a plain target")
 
             # Legacy portable SQL -> FIFOA.
