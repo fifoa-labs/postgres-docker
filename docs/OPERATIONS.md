@@ -236,3 +236,43 @@ and PostgreSQL major/minor support explicitly; plain images cannot faithfully
 restore a backup containing TimescaleDB. Both projects must update and test
 their identical maintenance engine copies together. No image publication or
 application migration is implied by these source changes.
+
+
+## Disposable cross-image integration drill
+
+The repository provides `tools/check_image_interop.py` to exercise an
+**actual** legacy image and an actual FIFOA image without exposing ports,
+mounting an application volume, or using application credentials. It creates
+uniquely named temporary Docker volumes and a scratch backup directory,
+checks data, sequence state, grants and no-drop preflight behavior, then
+cleans up only its own resources.
+
+Build or pull the desired image candidates **separately**, verify their
+identities and versions, then run, for example:
+
+```bash
+python3 tools/check_image_interop.py --major 18 \
+  --legacy-image huydbui/postgres:18.6-migration \
+  --fifoa-image ghcr.io/fifoa-labs/postgres:18.7-dev
+```
+
+This example assumes those exact images exist locally; the script uses
+`--pull=never` and never builds or publishes them. Change image references to
+the exact locally validated candidates. The drill exercises full legacy SQL
+rejection (when TimescaleDB is installed), portable legacy SQL import, updated
+legacy managed archive import, and—when PostgreSQL version ordering permits—
+the managed archive in the reverse direction.
+
+For a **release gate**, use `--require-reverse` and ensure the updated legacy
+image is on the same or a newer PostgreSQL patch than the FIFOA image. An older
+legacy image correctly cannot restore a dump created by a newer server. For
+PostgreSQL 15/16 with installed TimescaleDB, the plain-image portable path is
+not supported and the drill fails explicitly rather than pretending to have
+proved compatibility; use a separately tested TimescaleDB-capable route.
+
+**Do not** substitute a production container, database volume, source data
+path or credentials. Synthetic data passing this drill is necessary, not
+sufficient, for an application migration: restore an independently verified
+application backup into an isolated instance and check its real schema and
+application behavior. TimescaleDB-specific integration remains pending
+upstream extension availability.
