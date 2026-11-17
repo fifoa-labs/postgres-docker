@@ -485,14 +485,17 @@ class MaintenanceTests(unittest.TestCase):
         self.fake.source["extensions"]["timescaledb"] = "2.32.1"
         m.restore(self.config, name, True, "app", "2.32.1")
         calls = self.fake.calls
-        pre = next(i for i, (a, _, q) in enumerate(calls) if q and "timescaledb_pre_restore" in q)
+        create = next(i for i, (a, _, q) in enumerate(calls)
+                      if q and "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION " in q)
+        pre = next(i for i, (a, _, q) in enumerate(calls) if q == "SELECT timescaledb_pre_restore();")
         replay = next(i for i, (a, _, _) in enumerate(calls)
                       if a[0] == "psql" and any(x.startswith("--file=") for x in a))
         post = next(i for i, (a, _, q) in enumerate(calls) if q == "SELECT timescaledb_post_restore();")
+        self.assertLess(create, pre)
         self.assertLess(pre, replay)
         self.assertLess(replay, post)
         self.assertTrue(self.dropped())
-        self.assertIn("VERSION E'2.32.1'", calls[pre][2])
+        self.assertIn("VERSION E'2.32.1'", calls[create][2])
 
     def test_legacy_timescale_failure_does_not_reenable_jobs(self):
         name = "legacy-timescale.sql.gz"
