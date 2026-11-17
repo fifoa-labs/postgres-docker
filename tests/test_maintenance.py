@@ -431,6 +431,88 @@ class MaintenanceTests(unittest.TestCase):
             m.backup(self.config, portable=True)
         self.assertEqual(m.records(self.config), [])
 
+    def test_legacy_sql_timescale_in_data_is_not_an_extension(self):
+        name = "legacy-comments.sql.gz"
+        sql = ("-- PostgreSQL database dump\n"
+               "-- Dumped from database version 18.6\n"
+               "-- TimescaleDB is mentioned in a harmless comment.\n"
+               "CREATE TABLE notes (message text);\n"
+               "INSERT INTO notes VALUES ('timescaledb');\n")
+        with gzip.open(self.root / name, "wb") as handle:
+            handle.write(sql.encode())
+        m.restore(self.config, name, True, "app")
+        self.assertTrue(self.dropped())
+        self.assertFalse(any("timescaledb_pre_restore" in (sql or "")
+                             for _, _, sql in self.fake.calls))
+
+    def test_legacy_timescale_requires_known_source_version_before_drop(self):
+        name = "old-timescale.sql.gz"
+        sql = ("-- PostgreSQL database dump\n"
+               "-- Dumped from database version 18.6\n"
+               "-- Name: timescaledb; Type: EXTENSION; Schema: -; Owner: -\n"
+               "CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;\n")
+        with gzip.open(self.root / name, "wb") as handle:
+            handle.write(sql.encode())
+        with self.assertRaisesRegex(m.MaintenanceError, "legacy-timescaledb-version"):
+            m.restore(self.config, name, True, "app")
+        self.assertFalse(self.dropped())
+
+    def test_legacy_timescale_requires_matching_target_extension_and_preload(self):
+        name = "old-timescale.sql.gz"
+        with gzip.open(self.root / name, "wb") as handle:
+            handle.write(b"-- PostgreSQL database dump\n-- Dumped from database version 18.6\n"
+                         b"CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;\n")
+        cases = [
+            ("timescaledb", ["plpgsql=1.0"], "exact source"),
+            ("", ["timescaledb=2.32.1"], "exact source"),
+        ]
+        for preload, versions, _ in cases:
+            with self.subTest(preload=preload, versions=versions):
+                self.fake.target["preload"] = preload
+                self.fake.target["extension_versions"] = versions
+                with self.assertRaisesRegex(m.MaintenanceError, "exact source"):
+                    m.restore(self.config, name, True, "app", "2.32.1")
+                self.assertFalse(self.dropped())
+
+    def test_legacy_timescale_restores_with_version_bound_hooks(self):
+        name = "legacy-timescale.sql.gz"
+        with gzip.open(self.root / name, "wb") as handle:
+            handle.write(b"-- PostgreSQL database dump\n-- Dumped from database version 18.6\n"
+                         b"-- Name: timescaledb; Type: EXTENSION; Schema: -; Owner: -\n"
+                         b"CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;\n")
+        self.fake.target["preload"] = "timescaledb"
+        self.fake.target["extension_versions"].append("timescaledb=2.32.1")
+        self.fake.source["extensions"]["timescaledb"] = "2.32.1"
+        m.restore(self.config, name, True, "app", "2.32.1")
+        calls = self.fake.calls
+        pre = next(i for i, (a, _, q) in enumerate(calls) if q and "timescaledb_pre_restore" in q)
+        replay = next(i for i, (a, _, _) in enumerate(calls)
+                      if a[0] == "psql" and any(x.startswith("--file=") for x in a))
+        post = next(i for i, (a, _, q) in enumerate(calls) if q == "SELECT timescaledb_post_restore();")
+        self.assertLess(pre, replay)
+        self.assertLess(replay, post)
+        self.assertTrue(self.dropped())
+        self.assertIn("VERSION E'2.32.1'", calls[pre][2])
+
+    def test_legacy_timescale_failure_does_not_reenable_jobs(self):
+        name = "legacy-timescale.sql.gz"
+        with gzip.open(self.root / name, "wb") as handle:
+            handle.write(b"-- PostgreSQL database dump\n-- Dumped from database version 18.6\n"
+                         b"CREATE EXTENSION timescaledb;\n")
+        self.fake.target["preload"] = "timescaledb"
+        self.fake.target["extension_versions"].append("timescaledb=2.32.1")
+        self.fake.fail = lambda a, _: a[0] == "psql" and any(x.startswith("--file=") for x in a)
+        with self.assertRaises(m.MaintenanceError):
+            m.restore(self.config, name, True, "app", "2.32.1")
+        self.assertTrue(self.dropped())
+        self.assertFalse(any(q == "SELECT timescaledb_post_restore();" for _, _, q in self.fake.calls))
+
+    def test_legacy_timescale_version_rejected_for_managed_archive(self):
+        archive = self.save()
+        with self.assertRaisesRegex(m.MaintenanceError, "only to .sql.gz"):
+            m.restore(self.config, archive.name, True, "app", "2.32.1")
+        self.assertFalse(self.dropped())
+
     def test_legacy_sql_restores_after_preflight(self):
         name = "backup_2026_11_15T01_00_00.sql.gz"
         sql = "--\n-- PostgreSQL database dump\n--\n-- Dumped from database version 18.6\nCREATE TABLE products (id integer);\n"
