@@ -425,8 +425,19 @@ def split_toc(toc: str) -> tuple[str, str]:
     return "\n".join(database) + "\n", "".join(line + "\n" for line in objects)
 
 
-def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool) -> None:
-    """Restore complete legacy pg_dump SQL, without editing its SQL statements."""
+# Plain pg_dump places extension declarations on their own lines. A reference in
+# application data, a comment, or an unrelated object name does not establish that
+# the TimescaleDB extension is installed in the archive.
+LEGACY_TIMESCALE_DECLARATION = re.compile(
+    rb'(?im)^(?:-- Name: timescaledb; Type: EXTENSION;[^\r\n]*'
+    rb'|CREATE EXTENSION(?: IF NOT EXISTS)?[ \t]+(?:"timescaledb"|timescaledb)(?=[ \t;\r\n]))'
+)
+
+
+def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool,
+                       timescale_version: str | None = None) -> None:
+    """Restore a legacy pg_dump SQL archive; require source extension identity."""
+
     if not re.fullmatch(r"[A-Za-z0-9_.-]+\.sql\.gz", name):
         raise MaintenanceError("Supply a plain backup filename ending in .sql.gz, not a path.")
     maintenance = config.env.get("POSTGRES_MAINTENANCE_DB", "postgres")
@@ -444,9 +455,10 @@ def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool
                     for chunk in iter(lambda: reader.read(1024 * 1024), b""):
                         if len(header) < 8192:
                             header.extend(chunk[:8192 - len(header)])
-                        if b"timescaledb" in (carry + chunk).lower():
+                        if LEGACY_TIMESCALE_DECLARATION.search(carry + chunk):
                             timescale = True
-                        carry = chunk[-12:].lower()
+                        # Keep enough preceding text for declarations spanning reads.
+                        carry = (carry + chunk)[-512:]
                         output.write(chunk)
             except (OSError, EOFError) as exc:
                 raise MaintenanceError(f"Invalid or truncated gzip SQL backup; database unchanged: {exc}") from exc
@@ -462,11 +474,20 @@ def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool
             if not target["can_create"]:
                 raise MaintenanceError("Restore role needs CREATEDB; database unchanged.")
             preloaded = {value.strip().strip('"') for value in target.get("preload", "").split(",")}
-            if timescale and ("timescaledb" not in target["extensions"] or
-                              "timescaledb" not in preloaded):
-                raise MaintenanceError("Legacy SQL contains TimescaleDB references. This plain image cannot restore it. "
-                                       "Make a fresh 'backup --portable' on the Timescale-enabled source; "
-                                       "original backup and target database are unchanged.")
+            if timescale:
+                if not timescale_version:
+                    raise MaintenanceError("Legacy SQL contains TimescaleDB, but pg_dump SQL does not record "
+                                           "the installed extension version. Supply --legacy-timescaledb-version "
+                                           "VERSION matching the source, on a compatible TimescaleDB image. "
+                                           "Database unchanged.")
+                if not re.fullmatch(r"[0-9][A-Za-z0-9.+_-]{0,63}", timescale_version):
+                    raise MaintenanceError("Invalid --legacy-timescaledb-version; database unchanged.")
+                if "timescaledb" not in preloaded or f"timescaledb={timescale_version}" not in target["extension_versions"]:
+                    raise MaintenanceError("Target must preload TimescaleDB and provide the exact source "
+                                           "extension version before restoring legacy SQL; database unchanged.")
+            elif timescale_version:
+                raise MaintenanceError("No TimescaleDB extension declaration in legacy backup; "
+                                       "--legacy-timescaledb-version is not applicable. Database unchanged.")
             log(f"WARNING: replacing {config.database!r} from legacy SQL {name}; "
                 "database-level properties and roles are not included in legacy pg_dump SQL.")
             if not yes:
@@ -480,8 +501,18 @@ def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool
                 user = env["PGUSER"]
                 run(["createdb", "--no-password", "--maintenance-db=" + db_connection(maintenance),
                      "--owner=" + user, "--template=template0", "--", config.database], env)
+                if timescale:
+                    # The dump itself uses CREATE EXTENSION IF NOT EXISTS. Precreate
+                    # the source version and disable background work before replay.
+                    query(config.database, env, "CREATE EXTENSION IF NOT EXISTS timescaledb VERSION "
+                          + sql_literal(timescale_version) + "; SELECT timescaledb_pre_restore();")
                 run(["psql", "-X", "--no-password", "--set=ON_ERROR_STOP=1",
                      "--dbname=" + db_connection(config.database), "--file=" + str(sql_path)], env)
+                if timescale:
+                    query(config.database, env, "SELECT timescaledb_post_restore();")
+                    restored = source_info(config, env)
+                    if restored["extensions"].get("timescaledb") != timescale_version:
+                        raise MaintenanceError("Restored TimescaleDB extension version differs from the source.")
                 query(config.database, env, "ANALYZE;")
             except BaseException:
                 log("RESTORE FAILED after database replacement began. Target may be partial; backup is untouched.")
@@ -489,7 +520,8 @@ def restore_legacy_sql(config: Config, name: str, env: dict[str, str], yes: bool
     log("Legacy SQL restore completed successfully.")
 
 
-def restore(config: Config, name: str, yes: bool, confirmed_database: str | None) -> None:
+def restore(config: Config, name: str, yes: bool, confirmed_database: str | None,
+            legacy_timescaledb_version: str | None = None) -> None:
     maintenance = config.env.get("POSTGRES_MAINTENANCE_DB", "postgres")
     if config.database in {"postgres", "template0", "template1", maintenance}:
         raise MaintenanceError("Refusing to replace a system or maintenance database.")
@@ -499,8 +531,10 @@ def restore(config: Config, name: str, yes: bool, confirmed_database: str | None
         raise MaintenanceError("--confirm-db is only used together with --yes.")
     env = config.connection_env()
     if name.endswith(".sql.gz"):
-        restore_legacy_sql(config, name, env, yes)
+        restore_legacy_sql(config, name, env, yes, legacy_timescaledb_version)
         return
+    if legacy_timescaledb_version is not None:
+        raise MaintenanceError("--legacy-timescaledb-version applies only to .sql.gz backups.")
     with lock(config.directory):
         archive, metadata = load_backup(config.directory, name)
         if metadata["database"] != config.database:
@@ -601,6 +635,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("filename")
         parser.add_argument("-y", "--yes", action="store_true")
         parser.add_argument("--confirm-db")
+        parser.add_argument("--legacy-timescaledb-version", metavar="VERSION",
+                            help="Exact source TimescaleDB version required for legacy SQL restores.")
     if program == "remove-old-backups":
         parser.add_argument("--keep", type=int, help="Number of newest backups to retain (default BACKUP_KEEP_COUNT or 5).")
         parser.add_argument("-y", "--yes", action="store_true", help="Apply cleanup; otherwise preview only.")
@@ -613,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         elif program == "backups":
             backups(config, args.json)
         elif program == "restore":
-            restore(config, args.filename, args.yes, args.confirm_db)
+            restore(config, args.filename, args.yes, args.confirm_db, args.legacy_timescaledb_version)
         else:
             keep = args.keep if args.keep is not None else integer(
                 config.env.get("BACKUP_KEEP_COUNT", "5"), "BACKUP_KEEP_COUNT", 1, 100000)
