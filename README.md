@@ -113,7 +113,7 @@ remove-old-backups --keep 5
 | --- | --- |
 | `backup` | One complete, compressed custom-format logical archive of `POSTGRES_DB`, plus a JSON manifest. Prints the completed filename. |
 | `backups` | Lists completed backups for this database and filename prefix, newest first. `--json` is available. |
-| `restore <filename>` | Validates the selected backup, asks you to type the database name, then drops/recreates and restores that database. |
+| `restore <filename>` | Restores managed archives or historical `huydbui/postgres` `.sql.gz` backups after format-specific preflight, exact database confirmation, and compatibility checks. |
 | `remove-old-backups --keep N` | Previews removal of older managed backups. Add `--yes` to apply. Always retains at least one. |
 
 Example in one of your projects:
@@ -244,4 +244,16 @@ commands remain available but are not required. Publishing verifies the registry
 manifest, not runtime behavior of each published architecture; see
 [Releasing](docs/RELEASING.md) and [Validation](docs/VALIDATION.md).
 
-Legacy `huydbui/postgres` SQL gzip backups can now be read by `restore`, but a plain image cannot restore TimescaleDB-dependent SQL. For unused TimescaleDB, create a fresh opt-in `backup --portable` on a compatible 17/18 source, then test restoring into a disposable plain Fifoa instance. See [operations](docs/OPERATIONS.md#interoperability-with-legacy-huydbuipostgres).
+**Mandatory interoperability:** the updated legacy `huydbui/postgres` image
+can write the same managed format with `backup --modern`, or preserve its
+historical `.sql.gz` output with `backup`. Both updated image families use
+the identical versioned maintenance engine for managed archives. This FIFOA
+`restore` also reads historical `.sql.gz` backups, subject to matching
+PostgreSQL major, source-extension compatibility, and exact database
+confirmation. See [operations](docs/OPERATIONS.md#interoperability-with-legacy-huydbuipostgres).
+
+A plain image cannot faithfully restore TimescaleDB-dependent backups. For
+unused TimescaleDB, an updated PostgreSQL 17/18 legacy source can create an
+opt-in portable export. Historical TimescaleDB SQL requires an explicit,
+verified source extension version on a compatible preloaded image; no version
+is guessed. Real cross-image restore tests remain a release gate.
