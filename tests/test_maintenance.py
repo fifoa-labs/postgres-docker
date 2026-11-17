@@ -529,7 +529,7 @@ class MaintenanceTests(unittest.TestCase):
         name = "old.sql.gz"
         with gzip.open(self.root / name, "wb") as handle:
             handle.write(b"-- PostgreSQL database dump\n-- Dumped from database version 18.6\nCREATE EXTENSION timescaledb;\n")
-        with self.assertRaisesRegex(m.MaintenanceError, "plain image"):
+        with self.assertRaisesRegex(m.MaintenanceError, "legacy-timescaledb-version"):
             m.restore(self.config, name, True, "app")
         self.assertFalse(self.dropped())
 
