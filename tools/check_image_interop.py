@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -128,6 +127,14 @@ def main() -> int:
                 raise CompatibilityError("Image PostgreSQL majors do not match --major.")
             if new_version < old_version:
                 raise CompatibilityError("FIFOA image is older than the legacy source.")
+            has_timescale = psql(legacy, "compatdb",
+                "SELECT count(*) FROM pg_extension WHERE extname='timescaledb';") == "1"
+            if has_timescale and args.major < 17:
+                raise CompatibilityError(
+                    "PG15/16 source contains TimescaleDB; native portable export "
+                    "is unavailable. A compatible TimescaleDB-enabled target and "
+                    "real extension-restore drill are required."
+                )
 
             for name in containers:
                 psql(name, "postgres", "CREATE ROLE compat_reader NOLOGIN;")
@@ -140,24 +147,32 @@ def main() -> int:
             """)
             verify(legacy)
 
-            # Legacy full SQL must fail safely on a plain target before DROP DATABASE.
+            # A full TimescaleDB SQL backup must fail before touching a plain
+            # destination. For source databases without the extension, a full
+            # legacy restore is expected to succeed instead.
             docker("exec", "-e", "BACKUP_FILE_PREFIX=compat_full",
                    legacy, "backup")
             full_name = unique_file(backups, "compat_full_", ".sql.gz")
-            psql(fifoa, "compatdb",
-                 "CREATE TABLE public.restore_guard (token integer); "
-                 "INSERT INTO public.restore_guard VALUES (99);")
-            rejected = subprocess.run(
-                ["docker", "exec", fifoa, "restore", full_name,
-                 "--yes", "--confirm-db", "compatdb"],
-                capture_output=True, text=True, check=False,
-            )
-            if rejected.returncode == 0:
-                raise CompatibilityError("Full TimescaleDB SQL was accepted by a plain target.")
-            guard = psql(fifoa, "compatdb", "SELECT token FROM public.restore_guard;")
-            if guard != "99":
-                raise CompatibilityError("Legacy full-backup preflight modified the target.")
-            print("PASS legacy full SQL cannot silently replace a plain target")
+            if has_timescale:
+                psql(fifoa, "compatdb",
+                     "CREATE TABLE public.restore_guard (token integer); "
+                     "INSERT INTO public.restore_guard VALUES (99);")
+                rejected = subprocess.run(
+                    ["docker", "exec", fifoa, "restore", full_name,
+                     "--yes", "--confirm-db", "compatdb"],
+                    capture_output=True, text=True, check=False,
+                )
+                if rejected.returncode == 0:
+                    raise CompatibilityError("Full TimescaleDB SQL was accepted by a plain target.")
+                guard = psql(fifoa, "compatdb", "SELECT token FROM public.restore_guard;")
+                if guard != "99":
+                    raise CompatibilityError("Legacy full-backup preflight modified the target.")
+                print("PASS legacy full Timescale SQL safely rejected by plain target")
+            else:
+                docker("exec", fifoa, "restore", full_name, "--yes",
+                       "--confirm-db", "compatdb")
+                verify(fifoa)
+                print("PASS legacy full SQL -> FIFOA")
 
             # Legacy portable SQL -> FIFOA.
             docker("exec", "-e", "BACKUP_FILE_PREFIX=compat_portable",
