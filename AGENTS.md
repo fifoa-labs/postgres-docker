@@ -7,10 +7,13 @@ before changing optional-extension behavior. `versions.json` is the build versio
 
 ## Non-negotiable contracts
 
-This is a fresh repository, not a migration staging area. Do not add historical
-implementations, reference directories, or compatibility frameworks. Maintenance
-commands are exactly `backup`, `backups`, `restore`, and `remove-old-backups`.
-No portable or parallel command families. Preserve `/backups`, `POSTGRES_*`
+This is the canonical image implementation, not a migration staging area.
+Preserve the narrowly scoped, tested compatibility reader for historical
+`huydbui/postgres` `.sql.gz` backups. Do not copy the legacy image stack
+or introduce a second independent maintenance implementation. The exact
+maintenance commands remain `backup`, `backups`, `restore`, and
+`remove-old-backups`, with an explicit opt-in `--portable` export flag;
+no parallel or additional command families. Preserve `/backups`, `POSTGRES_*`
 connection settings, and simple `make build-postgres-15` through `-18` targets.
 Local `build-postgres-*` targets never publish; `make publish-postgres-<major>`
 builds and publishes one major, and `make publish` publishes all four. The
@@ -55,6 +58,17 @@ use native PostgreSQL binaries for data work. Do not introduce pip dependencies
 into the image for convenience. No shell=True, eval, or SQL string concatenation
 without explicit quoting. Never put credentials in command arguments, logs,
 metadata, Git, or Docker build context.
+
+Interoperability with the updated `huydbui/postgres` image and its
+historical `.sql.gz` backups is a mandatory migration/release contract, not
+an optional convenience. Keep the compatibility engine copied into that
+repository byte-identical; coordinate code, regression tests and docs before
+any release. The legacy format lacks verifiable identity and extension
+versions. A TimescaleDB SQL restore requires the exact independently verified
+source extension version and a compatible preloaded destination. Never infer
+extension installation from arbitrary mentions in SQL comments or data.
+Cross-image disposable restore tests (both managed directions plus legacy
+SQL) are required for release; mocked tests alone do not establish success.
 
 An archive is complete only after its JSON manifest is published. Preserve
 ownership and grants. Restore must validate identity, checksum, archive decoding,

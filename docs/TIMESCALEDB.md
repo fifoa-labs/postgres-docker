@@ -4,20 +4,36 @@ TimescaleDB is not installed in the ordinary PostgreSQL image. It is an optional
 image target, not another database service. Plain tags remain plain; the optional
 tag suffix is `-timescaledb`. Neither variant creates the extension automatically.
 
-## Current compatibility gate — checked November 15, 2026
+## Pinned compatibility matrix — November 20, 2026
 
-The published TimescaleDB 2.32.0 release notes limit compatibility to PostgreSQL
-18.6, 17.11 and 16.15 and instruct users to install TimescaleDB 2.32.1 before
-advancing beyond those PostgreSQL patches. A published compatible 2.32.1 release
-was not verified when this matrix was prepared. PostgreSQL 15 requires separate
-support validation; do not assume the newest TimescaleDB series supports it.
+TimescaleDB 2.32.1 is officially released and compatible with PostgreSQL
+16.16, 17.12 and 18.7. PostgreSQL 15.20 uses the separate supported 2.28.5
+series, as already validated in the legacy image family.
 
-For that reason every `timescaledb` entry in `versions.json` is null. Its build,
-test and release commands fail with the reason before invoking Docker.
-The simple `make publish` command publishes only plain PostgreSQL targets; it
-never attempts to bypass this TimescaleDB compatibility gate. The plain
-PostgreSQL builds remain independent. No source commit or package version has
-been invented to make this gate look complete.
+| PostgreSQL | TimescaleDB | Local development image |
+| --- | --- | --- |
+| 15.20 | 2.28.5 | `ghcr.io/fifoa-labs/postgres:15.20-timescaledb-dev` |
+| 16.16 | 2.32.1 | `ghcr.io/fifoa-labs/postgres:16.16-timescaledb-dev` |
+| 17.12 | 2.32.1 | `ghcr.io/fifoa-labs/postgres:17.12-timescaledb-dev` |
+| 18.7 | 2.32.1 | `ghcr.io/fifoa-labs/postgres:18.7-timescaledb-dev` |
+
+Each entry in `versions.json` pins an exact upstream Git release commit.
+These are enabled for **local candidate builds**, not yet approved for release.
+Use `make build-timescaledb-18` and `make test-timescaledb-18` (or
+15/16/17) to build and exercise disposable images. No image is published
+by these commands. Test both ARM64 and AMD64.
+
+A legacy `huydbui/postgres` database may have the extension installed
+automatically, but this image deliberately does **not** auto-create it.
+Existing data volumes preserve their extension catalog. New database
+initialization must explicitly create the extension if needed.
+
+Release blockers: verify installed version and preload, a real hypertable
+and background job, complete managed archive restore in both directions
+against `huydbui/postgres`, role/sequence/extension integrity, and safe
+same-major volume startup. The current generic cross-image drill exercises
+plain targets, not TimescaleDB-to-TimescaleDB restoration. Do not interpret
+its success as proof of full extension-bearing compatibility.
 
 ## Enabling a combination
 

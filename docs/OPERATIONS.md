@@ -44,7 +44,7 @@ docker compose exec -T postgres backups --json
 `backup` takes a consistent logical dump of the entire selected database, without
 filtering schemas, tables, ownership or grants. It uses `pg_dump --format=custom`
 and preserves stderr warnings. It is not table-by-table export or a data-only dump.
-No portable or parallel modes are included.
+An explicit `backup --portable` mode is available for PostgreSQL 17/18 sources where TimescaleDB is installed but unused; parallel mode is not included.
 
 Names include the configured prefix, a readable database slug with an identity
 hash, UTC time with microseconds, and a random identifier. Multiple backups in one
@@ -96,10 +96,13 @@ default version must match the source version. Explicit extension migrations are
 outside this restore operation. Source and target should use matching tested
 image versions, with the target on the same or a newer patch in the same major.
 
-Only managed custom archives with their manifests are accepted. Arbitrary dumps
-and `.sql.gz` files are outside this fresh toolkit's contract. Existing files are
-left untouched; use the original tooling in an isolated recovery environment when
-recovering an older backup format.
+Managed custom archives (`.dump` + matching `.dump.json`) are the primary,
+fully validated format. The compatibility reader also accepts historical
+`huydbui/postgres` plain `.sql.gz` files from the same PostgreSQL major.
+Unlike managed archives, historical SQL files have no manifest, checksum,
+verifiable database identity, roles inventory or extension-version metadata.
+Inspect the trusted source and test on an isolated target before any real restore.
+Neither format bypasses the exact database confirmation requirement.
 
 **Only restore trusted backups.** SHA-256 detects accidental damage; it is not a
 signature and does not prevent an attacker who can replace both files. PostgreSQL
@@ -155,3 +158,130 @@ an independent off-host copy. Retention by count is not a recovery-point policy.
 - PostgreSQL: https://www.postgresql.org/docs/18/app-pgrestore.html
 - PostgreSQL: https://www.postgresql.org/docs/18/backup.html
 - Timescale logical backup: https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup
+
+
+## Interoperability with legacy huydbui/postgres
+
+The default `backup` continues to produce a **complete** managed `.dump` and
+`.dump.json` manifest, preserving installed extensions. The `restore` command
+additionally accepts legacy `pg_dump` `.sql.gz` files from the **same PostgreSQL
+major version**, provided the target minor version is not older. Legacy plain SQL
+lacks a managed integrity manifest and database-level properties; keep source
+backups intact and test on an isolated target.
+
+To migrate a database where TimescaleDB was automatically installed but unused,
+run `backup --portable` on the updated legacy image (PostgreSQL 17/18), copy
+the resulting `.sql.gz` to Fifoa's `/backups`, and test restoring it there:
+
+```bash
+backup --portable
+restore backup_YYYY_MM_DDTHH_MM_SS.sql.gz --yes --confirm-db my_database
+```
+
+Fifoa's `backup --portable` also supports PostgreSQL 17/18 sources with installed
+TimescaleDB. It uses `pg_dump --exclude-extension=timescaledb` after checking
+for hypertables, custom TimescaleDB jobs, and dependencies on extension objects.
+It never alters the source database. The managed `.dump.json` manifest records
+`excluded_extensions` independently from extensions required by restoration.
+
+This is **not** an automatic conversion guarantee. Verify the resulting export
+on a disposable plain Fifoa instance and compare application schema, rows,
+sequences, large objects, ownership and grants. PostgreSQL 15 and 16 lack native
+`pg_dump --exclude-extension`; a portable export with installed TimescaleDB is
+refused. Use an extension-aware target or plan a separate controlled migration.
+
+Historic `.sql.gz` files containing TimescaleDB and managed `.dump` archives
+whose manifest lists TimescaleDB still require a compatible TimescaleDB image.
+Restore never silently removes the extension from existing backup files.
+Both restore paths perform preflight checks before database replacement, but
+once replacement begins a SQL or permission error can leave a partial target.
+Stop applications, preserve independent backups, and validate a complete
+restore off-production before changing a live database.
+
+
+### Legacy SQL containing TimescaleDB
+
+Plain `pg_dump` SQL includes an extension declaration but **does not encode its
+installed TimescaleDB version**. The restore command deliberately refuses to
+guess. Obtain the source's actual `pg_extension.extversion` from its database
+or a trusted contemporaneous record, and restore only on a TimescaleDB-enabled
+image offering and preloading that exact extension version:
+
+```bash
+restore historical.sql.gz --legacy-timescaledb-version SOURCE_VERSION
+```
+
+Use `--yes --confirm-db DATABASE` only for an explicitly approved, isolated
+noninteractive operation. The engine verifies source-version availability and
+preloading before any database replacement. It initializes TimescaleDB at that
+version, calls `timescaledb_pre_restore()` before SQL replay and
+`timescaledb_post_restore()` only following successful replay. If replay
+fails, the database may be partial and left in restore mode; **never** treat
+failure as automatic rollback or manually reenable workers.
+
+The check recognizes extension declarations in the SQL, not arbitrary words
+appearing in application data or comments. However, plain SQL is not a
+tamper-proof format and we cannot verify its original database name. Real
+TimescaleDB image and extension upgrade tests are blocked until a verified
+upstream release; do not use synthetic unit tests as production approval.
+
+### Cross-image release gate
+
+For each supported major, verify these paths using **disposable** containers
+and representative data: legacy `.sql.gz` to FIFOA; managed `.dump` from
+FIFOA to the updated legacy image; managed `.dump` from the updated legacy
+image to FIFOA; and the ordinary same-image path. Test data, sequences,
+ownership, grants, roles, extensions and failure-before-drop. Check TimescaleDB
+and PostgreSQL major/minor support explicitly; plain images cannot faithfully
+restore a backup containing TimescaleDB. Both projects must update and test
+their identical maintenance engine copies together. No image publication or
+application migration is implied by these source changes.
+
+
+Both updated image families now scope cleanup to their own formats:
+legacy `huydbui/postgres` retention selects only timestamped legacy
+`.sql.gz` files for its configured prefix and defaults to a dry run,
+while FIFOA retention selects only validated matching managed
+`.dump`/`.dump.json` pairs. Neither should ever delete a different
+family's backup, transfer archives, directories, or lock files.
+Verify existing scheduled maintenance before switching images because
+the legacy retention default has changed from immediate deletion to preview.
+
+## Disposable cross-image integration drill
+
+The repository provides `tools/check_image_interop.py` to exercise an
+**actual** legacy image and an actual FIFOA image without exposing ports,
+mounting an application volume, or using application credentials. It creates
+uniquely named temporary Docker volumes and a scratch backup directory,
+checks data, sequence state, grants and no-drop preflight behavior, then
+cleans up only its own resources.
+
+Build or pull the desired image candidates **separately**, verify their
+identities and versions, then run, for example:
+
+```bash
+python3 tools/check_image_interop.py --major 18 \
+  --legacy-image huydbui/postgres:18.6-migration \
+  --fifoa-image ghcr.io/fifoa-labs/postgres:18.7-dev
+```
+
+This example assumes those exact images exist locally; the script uses
+`--pull=never` and never builds or publishes them. Change image references to
+the exact locally validated candidates. The drill exercises full legacy SQL
+rejection (when TimescaleDB is installed), portable legacy SQL import, updated
+legacy managed archive import, and—when PostgreSQL version ordering permits—
+the managed archive in the reverse direction.
+
+For a **release gate**, use `--require-reverse` and ensure the updated legacy
+image is on the same or a newer PostgreSQL patch than the FIFOA image. An older
+legacy image correctly cannot restore a dump created by a newer server. For
+PostgreSQL 15/16 with installed TimescaleDB, the plain-image portable path is
+not supported and the drill fails explicitly rather than pretending to have
+proved compatibility; use a separately tested TimescaleDB-capable route.
+
+**Do not** substitute a production container, database volume, source data
+path or credentials. Synthetic data passing this drill is necessary, not
+sufficient, for an application migration: restore an independently verified
+application backup into an isolated instance and check its real schema and
+application behavior. TimescaleDB-specific integration remains pending
+upstream extension availability.

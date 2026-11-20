@@ -282,24 +282,28 @@ def promote(major: int, variant: str) -> None:
 
 
 
-def push(majors: list[int]) -> None:
-    """Publish stable tags directly, without candidates or release identifiers."""
+def push(majors: list[int], variants: list[str] | None = None) -> None:
+    """Publish stable multiarch tags directly, without release candidates."""
+    if variants is None:
+        variants = ["postgres"]
     if execute(["git", "status", "--porcelain"], True):
         raise BuildError("Publishing requires a clean working tree.")
     execute([sys.executable, "tools/check.py"])
     execute([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"])
-    for major in majors:
-        data, config, repository = settings(major, "postgres")
-        version = config["version"]
-        tags = [f"{repository}:{version}", f"{repository}:{major}"]
-        if major == data["default_major"]:
-            tags.append(f"{repository}:latest")
-        command = build_command(major, "postgres", tags[0], True)
-        for tag in tags[1:]:
-            command[-1:-1] = ["--tag", tag]
-        execute(command)
-        execute(["docker", "buildx", "imagetools", "inspect", tags[0]])
-        print("Published stable tags: " + ", ".join(tags), flush=True)
+    for variant in variants:
+        for major in majors:
+            data, config, repository = settings(major, variant)
+            version = config["version"]
+            ending = suffix(variant)
+            tags = [f"{repository}:{version}{ending}", f"{repository}:{major}{ending}"]
+            if major == data["default_major"]:
+                tags.append(f"{repository}:latest{ending}")
+            command = build_command(major, variant, tags[0], True)
+            for tag in tags[1:]:
+                command[-1:-1] = ["--tag", tag]
+            execute(command)
+            execute(["docker", "buildx", "imagetools", "inspect", tags[0]])
+            print("Published stable tags: " + ", ".join(tags), flush=True)
 
 
 def development(action: str, major: int, variant: str) -> None:
@@ -334,9 +338,7 @@ def main() -> int:
             print(json.dumps(matrix(), indent=2))
             return 0
         if args.action == "push":
-            if args.variant != "postgres":
-                raise BuildError("Simple push supports plain PostgreSQL only.")
-            push([15, 16, 17, 18] if args.all else [args.major])
+            push([15, 16, 17, 18] if args.all else [args.major], [args.variant])
             return 0
         _, config, _ = settings(args.major, args.variant)
         if args.action in {"up", "down", "logs"}:

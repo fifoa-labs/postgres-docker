@@ -11,14 +11,16 @@ PostgreSQL/platform results and their evidence boundaries, and
 [image security](docs/SECURITY.md) for the startup-helper update and remaining
 security review. No running databases are changed by checking out this repository.
 
-## Publish images (simple workflow — pending PR #4 merge)
+## Publish images (simple workflow)
 
-After merging PR #4 and updating local `main`, use **one command**:
+With up-to-date local `main`, use **one command**:
 
 ```bash
 make publish-postgres-18  # PostgreSQL 18.7, 18 and latest
 make publish-postgres-16  # PostgreSQL 16.16 and 16
-make publish              # All supported majors (15, 16, 17, 18)
+make publish              # All plain PostgreSQL majors (15, 16, 17, 18)
+make publish-timescaledb  # All TimescaleDB variants (15, 16, 17, 18)
+make publish-all          # Both variants, all four majors
 ```
 
 Each command builds AMD64 and ARM64 with the reviewed version matrix, runs
@@ -73,10 +75,7 @@ use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard`
 A reviewed same-version rebuild can replace the normal `:18.7` tag; it gets a new
 digest and internal release receipt, not a new image family or PostgreSQL version.
 
-**TimescaleDB builds are deliberately blocked in the current version matrix.**
-The upstream compatibility restriction must be resolved and tested before those
-variants are enabled. `make build-timescaledb-18` explains the block rather than
-building an unsupported image. See [TimescaleDB](docs/TIMESCALEDB.md).
+**TimescaleDB local builds are enabled** with pinned 2.28.5 for PostgreSQL 15 and 2.32.1 for PostgreSQL 16–18. Use `make build-timescaledb-18` and `make test-timescaledb-18` to validate locally. `make publish-timescaledb` publishes stable multiarch variants directly, without RC tags. Extension-bearing restore compatibility is a separate test; see [TimescaleDB](docs/TIMESCALEDB.md).
 
 ## Registry and authentication
 
@@ -113,7 +112,7 @@ remove-old-backups --keep 5
 | --- | --- |
 | `backup` | One complete, compressed custom-format logical archive of `POSTGRES_DB`, plus a JSON manifest. Prints the completed filename. |
 | `backups` | Lists completed backups for this database and filename prefix, newest first. `--json` is available. |
-| `restore <filename>` | Validates the selected backup, asks you to type the database name, then drops/recreates and restores that database. |
+| `restore <filename>` | Restores managed archives or historical `huydbui/postgres` `.sql.gz` backups after format-specific preflight, exact database confirmation, and compatibility checks. |
 | `remove-old-backups --keep N` | Previews removal of older managed backups. Add `--yes` to apply. Always retains at least one. |
 
 Example in one of your projects:
@@ -243,3 +242,17 @@ after review and explicit maintainer approval. Legacy candidate/verify/promote
 commands remain available but are not required. Publishing verifies the registry
 manifest, not runtime behavior of each published architecture; see
 [Releasing](docs/RELEASING.md) and [Validation](docs/VALIDATION.md).
+
+**Mandatory interoperability:** the updated legacy `huydbui/postgres` image
+can write the same managed format with `backup --modern`, or preserve its
+historical `.sql.gz` output with `backup`. Both updated image families use
+the identical versioned maintenance engine for managed archives. This FIFOA
+`restore` also reads historical `.sql.gz` backups, subject to matching
+PostgreSQL major, source-extension compatibility, and exact database
+confirmation. See [operations](docs/OPERATIONS.md#interoperability-with-legacy-huydbuipostgres).
+
+A plain image cannot faithfully restore TimescaleDB-dependent backups. For
+unused TimescaleDB, an updated PostgreSQL 17/18 legacy source can create an
+opt-in portable export. Historical TimescaleDB SQL requires an explicit,
+verified source extension version on a compatible preloaded image; no version
+is guessed. Real cross-image restore tests remain a release gate.
