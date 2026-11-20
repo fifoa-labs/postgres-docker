@@ -69,21 +69,25 @@ package upgrades just to lower a count. Fix supported applicable issues, scan bo
 architectures, and record reviewed exceptions with scope and rationale. An SBOM
 is an inventory, not a completed vulnerability review.
 
-## Current release status and recommended publishing
+## Publication checkpoint and recommended publishing
 
-PostgreSQL 18.7 was previously promoted to `:18.7`, `:18` and `:latest`
+The following older digest is a **historical** reference, not a statement
+about the latest stable tag. PostgreSQL 18.7 was previously promoted to `:18.7`, `:18` and `:latest`
 from tested index digest
 `sha256:1c10fb4c1754b87956d8c619bad8a652147087747678f07fd3049e3b23f8c396`.
 The legacy RC tag remains attached to that same GHCR version; do **not** delete
-that package version to remove only the RC tag. The remaining PostgreSQL
-15.20/16.16/17.12 stable images have not been confirmed published in this session.
+that package version to remove only the RC tag. On November 20, 2026, the maintainer reported completing `make publish-all`
+for the plain and TimescaleDB variants of PostgreSQL 15–18. The final
+`18.7-timescaledb` OCI index showed AMD64 and ARM64 manifests; individual
+other published digests and new vulnerability scans are not recorded here.
 
-Once PR #4 is merged, the normal route is `make publish-postgres-<major>` or
-`make publish`: direct stable multiarchitecture builds, no RC tags or release
-identifiers. The publisher checks the registry manifest but does not execute
-post-push runtime tests or scan vulnerabilities. Keep security review and
-per-architecture verification as distinct evidence; the legacy procedure below
-is optional, not a requirement for ordinary publication.
+PR #4 is merged. The normal route is `make publish-postgres-<major>`,
+`make publish`, `make publish-timescaledb`, or `make publish-all`: direct
+stable multiarchitecture builds, no RC tags or release identifiers. The publisher checks the registry manifest but does not execute
+post-push runtime tests or scan vulnerabilities. Keep security review and per-architecture verification as distinct evidence;
+the historical candidate procedure below is optional, not part of ordinary
+publication. A completed registry push is not proof that each platform passed
+a vulnerability scan.
 
 ## Legacy same-version candidate workflow (optional)
 

@@ -1,6 +1,7 @@
 # Backup, restore and retention
 
-Image publication (`make publish` or `make publish-postgres-<major>`) only
+Image publication (`make publish`, `make publish-timescaledb`,
+`make publish-all`, or per-major targets) only
 updates GHCR tags; it never restarts services, changes databases, modifies
 volumes, runs restore, or removes backups. Deployments and recovery remain
 separate, explicitly controlled operations.
@@ -30,7 +31,12 @@ application login roles should be created and restricted separately.
 Persist `/backups` independently from the data volume. With a host bind mount,
 its permissions must permit the Unix user running the maintenance command to write.
 The scripts do not recursively chown/chmod your mounted data. Completed files have
-mode 0600. Run later maintenance as a user that can read those files. Validate
+mode 0600 by design (even if the directory has a shared backup group). An
+SSH user such as `ops` cannot read those root-owned archives merely by being
+in that group. Arrange audited group-read access to finalized files or a
+restricted transfer process before remote copying; do not expose database
+dumps with world-readable permissions. Run later maintenance as a user that
+can read those files. Validate
 locking/fsync semantics before using a network filesystem.
 
 ## Backup
@@ -44,7 +50,13 @@ docker compose exec -T postgres backups --json
 `backup` takes a consistent logical dump of the entire selected database, without
 filtering schemas, tables, ownership or grants. It uses `pg_dump --format=custom`
 and preserves stderr warnings. It is not table-by-table export or a data-only dump.
-An explicit `backup --portable` mode is available for PostgreSQL 17/18 sources where TimescaleDB is installed but unused; parallel mode is not included.
+An explicit `backup --portable` mode can omit an **installed but unused**
+TimescaleDB extension on PostgreSQL 17/18, after checking hypertables,
+external dependencies and custom jobs. If TimescaleDB is **absent from
+`pg_extension`**, even PostgreSQL 15/16 can create an ordinary backup
+without that dependency. If TimescaleDB **is installed** on 15/16, the
+portable exclusion is unsupported and refused. Parallel mode is not included.
+See [Portable migration](PORTABLE_MIGRATION.md).
 
 Names include the configured prefix, a readable database slug with an identity
 hash, UTC time with microseconds, and a random identifier. Multiple backups in one
@@ -162,6 +174,11 @@ an independent off-host copy. Retention by count is not a recovery-point policy.
 
 ## Interoperability with legacy huydbui/postgres
 
+Use the [plain PostgreSQL migration runbook](PORTABLE_MIGRATION.md) for the
+three distinct scenarios: image-only TimescaleDB binaries, installed-but-unused
+extension, and active TimescaleDB features. An existing full backup containing
+the extension cannot be made portable by altering its JSON manifest.
+
 The default `backup` continues to produce a **complete** managed `.dump` and
 `.dump.json` manifest, preserving installed extensions. The `restore` command
 additionally accepts legacy `pg_dump` `.sql.gz` files from the **same PostgreSQL
@@ -171,7 +188,9 @@ backups intact and test on an isolated target.
 
 To migrate a database where TimescaleDB was automatically installed but unused,
 run `backup --portable` on the updated legacy image (PostgreSQL 17/18), copy
-the resulting `.sql.gz` to Fifoa's `/backups`, and test restoring it there:
+the resulting `.sql.gz` to FIFOA's `/backups`, and test restoring it there.
+For a managed archive instead, run `backup --modern --portable` on legacy
+and transfer **both** `.dump` and `.dump.json`:
 
 ```bash
 backup --portable
@@ -221,9 +240,9 @@ failure as automatic rollback or manually reenable workers.
 
 The check recognizes extension declarations in the SQL, not arbitrary words
 appearing in application data or comments. However, plain SQL is not a
-tamper-proof format and we cannot verify its original database name. Real
-TimescaleDB image and extension upgrade tests are blocked until a verified
-upstream release; do not use synthetic unit tests as production approval.
+tamper-proof format and we cannot verify its original database name. TimescaleDB 2.32.1 is released and the FIFOA image integration suite tests
+real hypertables and a same-image round-trip. It does not validate a legacy
+hypertable restore, custom background jobs, or every extension upgrade path.
 
 ### Cross-image release gate
 
@@ -283,5 +302,17 @@ proved compatibility; use a separately tested TimescaleDB-capable route.
 path or credentials. Synthetic data passing this drill is necessary, not
 sufficient, for an application migration: restore an independently verified
 application backup into an isolated instance and check its real schema and
-application behavior. TimescaleDB-specific integration remains pending
-upstream extension availability.
+application behavior. TimescaleDB-specific same-image hypertable tests have passed in the maintainer's
+reported local matrix; cross-image extension-bearing restores and custom jobs
+are still separate validation work.
+
+## Real Atlas recovery checkpoint (November 20, 2026)
+
+A real ~6.4 GB managed archive created with `backup --modern` on
+`huydbui/postgres:18.7` was copied off-host, checksum-verified against its
+manifest and successfully restored to FIFOA `18.7-timescaledb` on a Mac
+application development database. PostgreSQL 18.7 and extension versions
+`pg_stat_statements` 1.12, `pg_trgm` 1.6 and `plpgsql` 1.0 were confirmed.
+No TimescaleDB extension was installed in the backed-up database. This is
+**not** yet a test of portable backup to the plain image or of legacy
+hypertable restoration. See [Validation](VALIDATION.md).
