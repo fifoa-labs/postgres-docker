@@ -71,9 +71,8 @@ and inheritance. Public pulls do not require authentication; private pulls do.
 
 Before publication, unset any obsolete shell `IMAGE_REPOSITORY` override to use
 the matrix default, then inspect `make matrix`. An intentional override must be
-consistent throughout any legacy candidate, verify and promote sequence. Authorization errors are not proof
-that a tag is absent: resolve credentials/permissions rather than bypassing the
-existing no-overwrite guard.
+consistent throughout any legacy candidate, verify and promote sequence. Authorization errors are not proof that a tag is absent: resolve credentials
+and package permissions rather than bypassing the existing no-overwrite guard.
 
 Changing the output repository does not rename running containers/local tags or
 move existing registry packages. Old release receipts belong to their original
