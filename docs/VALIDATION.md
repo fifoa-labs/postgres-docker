@@ -1,6 +1,41 @@
 # Validation record — initial implementation and subsequent release work
 
-## Current checkpoint — November 15/16, 2026
+## Current status — November 20, 2026
+
+- PR #5 (`feature/legacy-backup-restore-compat`) was merged to `main` and
+  enables TimescaleDB source pins: PG15.20 / TS2.28.5; PG16.16, PG17.12,
+  PG18.7 / TS2.32.1. The canonical managed backup/restore engine remained
+  byte-identical to the updated legacy `huydbui/postgres` copy at this review.
+- The maintainer reported running the local TimescaleDB integration suite for
+  all four PostgreSQL majors on both ARM64 and AMD64. The actual suite creates
+  `timescaledb`, a `metrics` hypertable, inserts records and compares a
+  database snapshot across managed backup/restore. It also checks other
+  database features and volume persistence. These are local-image reports,
+  **not** post-publication digest-by-digest checks or custom-job testing.
+- The maintainer reported successful `make publish-all` direct stable
+  multiarchitecture publication for **both plain and TimescaleDB families**.
+  The final visible registry output for `18.7-timescaledb` showed AMD64 and
+  ARM64 OCI image manifests, plus attestation manifests, at index digest
+  `sha256:3f1386737461118c72491fc7dca9709d4fd17fe379e06f5a07c8658bb6b428f9`.
+  Individual published digests for the other seven variants are not
+  independently recorded here. This was **not** an RC promotion.
+- On November 20, a genuine ~6.4 GB Atlas `huydbui/postgres:18.7`
+  `backup --modern` archive was copied to a Mac, SHA-256 matched its manifest,
+  and `restore --yes --confirm-db atlas` returned success into a FIFOA
+  `18.7-timescaledb` development container. Follow-up queries reported
+  PostgreSQL 18.7 with `pg_stat_statements` 1.12, `pg_trgm` 1.6 and
+  `plpgsql` 1.0. **No TimescaleDB extension was installed in that source
+  database.** Other server image migrations were reported working by the
+  maintainer, but application-by-application restore drills were not supplied.
+- Not yet proven by that real-data drill: portable backup of an
+  **installed-but-unused** TimescaleDB extension into a **plain** FIFOA image;
+  PostgreSQL 15/16 installed-extension removal; and legacy hypertable/job
+  cross-image restoration. See [Portable migration](PORTABLE_MIGRATION.md).
+- No new comprehensive vulnerability scan of the published eight-image
+  family is recorded here. Direct publication does not constitute security
+  sign-off.
+
+## Historical checkpoint — November 15/16, 2026 (not current status)
 
 - PR #4 (`fix/simple-push-no-rc`) introduces simple direct stable publishing;
   the maintainer reports `make test` passing **147 tests** and `make pre-push`
@@ -40,7 +75,8 @@ checkpoint, not a release announcement or permission to deploy.
 The implementation checkpoint is the source revision supplied for this test
 session. Full local logs and a complete set of immutable image digests have not
 been committed as evidence. Mutable `-dev` tags and pasted summaries are not
-release attestations; release candidates must be verified independently by digest.
+release attestations; published artifacts must be verified independently by digest; the
+optional historical candidate workflow is not the normal publish path.
 
 ## Completed local integration matrix
 
@@ -101,11 +137,11 @@ claim the CI run was warning-free.
 | Fast checks on implementation checkpoint | GitHub quality job passed, 89 tests |
 | Pull-request container check | Not yet run in the cited push workflow |
 | GitHub-hosted full native matrix | Not yet run in the cited push workflow |
-| TimescaleDB images | Compatibility-gated; no real TimescaleDB image validation claimed |
+| TimescaleDB images | At this **historical** checkpoint, compatibility-gated; see current status above |
 | Image/package vulnerability review | No completed scan report recorded here |
 | Frozen release inputs and candidate receipts | Not created by this local test session |
-| Candidate-digest verification | Still required for both architectures before promotion |
-| Merge, publication and application deployment | Separate review/approval steps; not performed by this record |
+| Candidate-digest verification | Applied to the **historical optional** promotion route; direct publisher has no candidate stage |
+| Merge, publication and application deployment | Not performed at this **historical** checkpoint; see current status above |
 
 Follow [Releasing](RELEASING.md) for the remaining release requirements. Do not
 edit candidate receipts or mark release verification complete using these local
