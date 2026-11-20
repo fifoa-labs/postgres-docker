@@ -93,6 +93,28 @@ class ImageTests(unittest.TestCase):
         self.assertIn("ghcr.io/fifoa-labs/postgres:15", build[0])
         self.assertNotIn("-rc-", " ".join(build[0]))
 
+    def test_simple_push_timescaledb_uses_stable_suffixes(self):
+        with mock.patch.object(images, "execute", return_value="") as execute, mock.patch.object(
+                images, "build_command", return_value=["docker", "buildx", "build", "--tag", "repo:18.7-timescaledb", "--push", "."]):
+            images.push([18], ["timescaledb"])
+        build = [c.args[0] for c in execute.call_args_list
+                 if c.args[0][:3] == ["docker", "buildx", "build"]][0]
+        self.assertIn("ghcr.io/fifoa-labs/postgres:18-timescaledb", build)
+        self.assertIn("ghcr.io/fifoa-labs/postgres:latest-timescaledb", build)
+        self.assertNotIn("-rc-", " ".join(build))
+        self.assertIn(["docker", "buildx", "imagetools", "inspect",
+                       "ghcr.io/fifoa-labs/postgres:18.7-timescaledb"],
+                      [c.args[0] for c in execute.call_args_list])
+
+    def test_simple_push_timescaledb_nondefault_omits_latest(self):
+        with mock.patch.object(images, "execute", return_value="") as execute, mock.patch.object(
+                images, "build_command", return_value=["docker", "buildx", "build", "--tag", "repo:15.20-timescaledb", "--push", "."]):
+            images.push([15], ["timescaledb"])
+        build = [c.args[0] for c in execute.call_args_list
+                 if c.args[0][:3] == ["docker", "buildx", "build"]][0]
+        self.assertIn("ghcr.io/fifoa-labs/postgres:15-timescaledb", build)
+        self.assertNotIn("latest-timescaledb", " ".join(build))
+
     def test_simple_push_latest_only_for_default_major(self):
         for major in (17, 18):
             with self.subTest(major=major), mock.patch.object(images, "execute", return_value="") as execute, mock.patch.object(images, "build_command", return_value=["docker", "buildx", "build", "--push", "."]):
