@@ -18,7 +18,9 @@ With up-to-date local `main`, use **one command**:
 ```bash
 make publish-postgres-18  # PostgreSQL 18.7, 18 and latest
 make publish-postgres-16  # PostgreSQL 16.16 and 16
-make publish              # All supported majors (15, 16, 17, 18)
+make publish              # All plain PostgreSQL majors (15, 16, 17, 18)
+make publish-timescaledb  # All TimescaleDB variants (15, 16, 17, 18)
+make publish-all          # Both variants, all four majors
 ```
 
 Each command builds AMD64 and ARM64 with the reviewed version matrix, runs
@@ -73,10 +75,7 @@ use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard`
 A reviewed same-version rebuild can replace the normal `:18.7` tag; it gets a new
 digest and internal release receipt, not a new image family or PostgreSQL version.
 
-**TimescaleDB builds are deliberately blocked in the current version matrix.**
-The upstream compatibility restriction must be resolved and tested before those
-variants are enabled. `make build-timescaledb-18` explains the block rather than
-building an unsupported image. See [TimescaleDB](docs/TIMESCALEDB.md).
+**TimescaleDB local builds are enabled** with pinned 2.28.5 for PostgreSQL 15 and 2.32.1 for PostgreSQL 16–18. Use `make build-timescaledb-18` and `make test-timescaledb-18` to validate locally. `make publish-timescaledb` publishes stable multiarch variants directly, without RC tags. Extension-bearing restore compatibility is a separate test; see [TimescaleDB](docs/TIMESCALEDB.md).
 
 ## Registry and authentication
 
