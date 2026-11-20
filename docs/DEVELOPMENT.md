@@ -1,7 +1,8 @@
 # Development and testing
 
-Start with AGENTS.md. Develop on a current feature branch (for this change,
-`fix/simple-push-no-rc`), review through a pull request, and merge only after validation.
+Start with AGENTS.md. Develop on a current feature branch, review through a
+pull request, and merge only after validation. The earlier
+`fix/simple-push-no-rc` branch and PR #4 are historical and merged.
 Do not bring source archives or historical implementation folders into this tree.
 
 ## Fast checks
@@ -54,7 +55,8 @@ these stages in order and stops at the first failure, including under `make -j`:
 4. `make check-compose`: use `docker compose config --quiet` for each plain
    PostgreSQL major in the version matrix. Validate the version-appropriate volume
    layout, explicit local image and repository `.env.example`. No daemon, images,
-   registry login or private `.env` is needed. Optional TimescaleDB stays gated.
+   registry login or private `.env` is needed. The Compose check exercises **plain** images; TimescaleDB build variants are
+now enabled, but they are not exercised by this Compose-only check.
 
 The individual targets are available for diagnosis. `make check` still requires
 no Docker installation, and does not restrict the branch. `check-git-diff` and
@@ -150,8 +152,10 @@ organization runner availability/billing applies. No release is produced.
 
 ## Publishing after review
 
-After PR #4 is merged and local `main` is updated, publish one major using
-`make publish-postgres-15`, `-16`, `-17` or `-18`; use `make publish` for all.
+On reviewed, clean `main`, publish one plain major with
+`make publish-postgres-15`, `-16`, `-17` or `-18`; use `make publish`
+for all plain majors, `make publish-timescaledb` for all four optional
+TimescaleDB variants, or `make publish-all` for both families.
 `make push` remains a compatibility alias for image publishing, not Git pushing.
 These commands run checks/unit tests, build both platforms with provenance/SBOM,
 push stable tags, and inspect the registry manifest. They do not create RC tags,
@@ -185,9 +189,22 @@ version. Do not suppress PostgreSQL warnings to make a test look cleaner.
 
 Report precisely: fast checks passed, image build passed, container integration
 passed, architecture tested, and any external compatibility gate. Do not conflate
-them. The first implementation was prepared without a Docker daemon in the
-assistant's environment. The maintainer subsequently reported successful local
-integration runs for all eight plain PostgreSQL version/platform combinations.
+them. The initial implementation was prepared without a Docker daemon in the
+assistant's environment. The maintainer subsequently reported successful
+local integration runs for all eight plain PostgreSQL version/platform
+combinations, and by November 20 reported the corresponding TimescaleDB
+variants passing on both architectures.
 See [Validation](VALIDATION.md) for the source checkpoint, CI evidence, limitations
 and remaining release gates. Local development-image passes do not substitute for
 verification of the exact published digest.
+
+## Migrating to plain images without losing TimescaleDB data
+
+Use [Portable migration](PORTABLE_MIGRATION.md) rather than assuming a
+TimescaleDB **image** means the extension is installed or used in a database.
+For PostgreSQL 17/18, a new `backup --portable` can omit an installed but
+unused TimescaleDB extension; no installed extension means a regular backup
+already works. On PostgreSQL 15/16 an **installed** TimescaleDB extension
+cannot be omitted by the current native export; retain a TimescaleDB-enabled
+target pending a separately verified migration. Unit tests cover exclusion
+and refusals, but the source-to-plain real-data drill remains outstanding.
