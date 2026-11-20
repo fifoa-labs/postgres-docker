@@ -2,8 +2,8 @@
 
 Read this file first, then `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`,
 `docs/OPERATIONS.md`, and `docs/RELEASING.md`. Read `docs/SECURITY.md` before
-changing image inputs or promoting a replacement build. Read `docs/TIMESCALEDB.md`
-before changing optional-extension behavior. `versions.json` is the build version source.
+changing image inputs or promoting a replacement build. Read `docs/TIMESCALEDB.md` and `docs/PORTABLE_MIGRATION.md`
+before changing optional-extension behavior or plain-image migration. `versions.json` is the build version source.
 
 ## Non-negotiable contracts
 
@@ -16,9 +16,10 @@ maintenance commands remain `backup`, `backups`, `restore`, and
 no parallel or additional command families. Preserve `/backups`, `POSTGRES_*`
 connection settings, and simple `make build-postgres-15` through `-18` targets.
 Local `build-postgres-*` targets never publish; `make publish-postgres-<major>`
-builds and publishes one major, and `make publish` publishes all four. The
-publishing interface must remain one command, without RC tags, release IDs or
-confirmation flags. `make push` is currently a compatibility alias for image
+builds and publishes one major, and `make publish` publishes all four plain variants. `make publish-timescaledb`
+publishes all four TimescaleDB variants; `make publish-all` publishes both
+families. The simple publishing interface stays one command, without RC tags,
+release IDs or confirmation flags. `make push` is currently a compatibility alias for image
 publication, not a Git push. Never silently redefine it as a Git operation.
 
 The default output repository is `ghcr.io/fifoa-labs/postgres`, owned by the
@@ -68,7 +69,10 @@ versions. A TimescaleDB SQL restore requires the exact independently verified
 source extension version and a compatible preloaded destination. Never infer
 extension installation from arbitrary mentions in SQL comments or data.
 Cross-image disposable restore tests (both managed directions plus legacy
-SQL) are required for release; mocked tests alone do not establish success.
+SQL) are important compatibility evidence; mocked tests alone do not
+establish success. Keep the actual Atlas legacy-to-FIFOA recovery checkpoint
+separate from the still-untested installed-but-unused-TimescaleDB-to-plain
+and legacy hypertable pathways. See `docs/VALIDATION.md`.
 
 An archive is complete only after its JSON manifest is published. Preserve
 ownership and grants. Restore must validate identity, checksum, archive decoding,
