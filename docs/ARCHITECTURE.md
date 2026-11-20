@@ -3,8 +3,9 @@
 ## Boundaries
 
 One multi-stage Dockerfile builds the PostgreSQL 15-18 family. The `postgres`
-target is the ordinary image. The `timescaledb` target extends it only when a
-compatible source commit is approved in `versions.json`. A missing optional
+target is the ordinary image. The `timescaledb` target extends it when a
+compatible source commit is approved in `versions.json`; the November 2026
+matrix enables PostgreSQL 15–18 TimescaleDB variants. A missing optional
 variant fails explicitly; it never silently substitutes a different version.
 
 The official image owns PostgreSQL installation, PGDATA, initialization, its
@@ -55,6 +56,17 @@ Listing reads metadata and size, not every archive's contents. Restore verifies
 the checksum and decodes the entire archive before changing a database. Cleanup
 verifies the backups it will retain before deleting older managed pairs. This
 prioritizes reliable recovery while avoiding full reads during ordinary listing.
+
+## Portable archive semantics
+
+`backup --portable` only changes backup contents if the source database
+has an installed, unused TimescaleDB extension. The engine checks hypertables,
+custom jobs and dependencies before excluding it using PostgreSQL 17/18's
+native `pg_dump --exclude-extension`; PostgreSQL 15/16 cannot exclude an
+installed TimescaleDB extension through this path. The source DB is never
+modified. The manifest records excluded extensions and the normal restore
+preflight still enforces database identity, roles, version and supported
+remaining extensions. See [Portable migration](PORTABLE_MIGRATION.md).
 
 ## Archive selection
 
