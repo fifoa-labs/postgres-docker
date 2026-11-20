@@ -37,7 +37,7 @@
   two-platform integration was claimed. For the later publication reported
   by the maintainer, see the November 20 entry above.
 
-## Unreleased — startup-helper hardening
+## Historical — startup-helper hardening (merged)
 
 - Pin official gosu 1.20 and its AMD64/ARM64 SHA-256 digests in `versions.json`.
   It includes the patched Moby user parser 0.4.1 for CVE-2026-61801.
