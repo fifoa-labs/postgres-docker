@@ -13,7 +13,7 @@ From a clean checkout with Docker logged into GHCR, run `make publish` to build
 and publish all supported PostgreSQL majors (15, 16, 17, 18) for AMD64 and
 ARM64 directly to their stable version and major tags. `latest` is updated
 only for the default major (18). To publish one major, run
-`make publish-postgres-16`. No RC tags, release IDs, or confirmation flags are
+`make publish-postgres-16`. `make publish-timescaledb` publishes all four TimescaleDB variants and `make publish-all` publishes both image families. `make publish-timescaledb-18` publishes only the PostgreSQL 18 TimescaleDB variant. No RC tags, release IDs, or confirmation flags are
 created or required. The command runs repository checks and unit tests before
 building and stops on failure. It inspects the resulting registry manifest,
 but does not replace per-architecture runtime integration testing or security
@@ -73,7 +73,7 @@ existing no-overwrite guard.
 Changing the output repository does not rename running containers/local tags or
 move existing registry packages. Old release receipts belong to their original
 repository, commit and matrix; do not edit or reuse them for GHCR verification.
-The simple publishing workflow does not need a release identifier or candidate.
+The simple publishing workflow does not need a release identifier or candidate. TimescaleDB stable tags use the `-timescaledb` suffix (including `latest-timescaledb` for major 18); plain tags remain unchanged.
 Preserve earlier receipts if using the legacy workflow; test any newly published
 digest on both architectures before treating it as fully integration-verified. The previous development-image matrix is
 not evidence of GHCR authentication, publication or pull permissions.
@@ -141,7 +141,7 @@ all corresponding tag families, including `latest-timescaledb`. There is no
 `-standard` family. Revision tags are immutable by this workflow's policy;
 registry permissions must prevent unrelated writers from overwriting them.
 
-Do not bypass the compatibility gate to publish TimescaleDB. No GitHub Actions
+TimescaleDB variants are enabled in the pinned matrix; validate extension-bearing restores separately before using them for databases that depend on TimescaleDB. No GitHub Actions
 workflow in this repository logs into a registry or publishes an image.
 
 ## Pull the verified candidate
