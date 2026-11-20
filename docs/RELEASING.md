@@ -21,7 +21,8 @@ review; run those separately when required. Stable tags are intentionally
 updated in place.
 
 The older candidate/verify/promote process below is retained for historical
-compatibility, not required for routine publishing. The simple publisher checks
+compatibility, **not required or recommended for the current personal-image
+publishing workflow**. The simple publisher checks
 that the working tree is clean, but currently does not enforce `main` or equality
 with `origin/main`. Review the source branch before publishing. It inspects the
 published index, but does not test each published platform at runtime or scan
@@ -30,7 +31,8 @@ for vulnerabilities. No application deployment occurs.
 
 A local development build, stable registry publication and deployment are
 distinct operations. The Makefile is the supported interface. Normal publishing
-uses `make publish-postgres-<major>` or `make publish`, with no release identifier,
+uses `make publish-postgres-<major>`, `make publish`,
+`make publish-timescaledb[-<major>]`, or `make publish-all`, with no release identifier,
 RC tag or confirmation flag. The older candidate/verify/promote workflow remains
 available for compatibility, but is not the recommended path.
 
@@ -73,9 +75,13 @@ existing no-overwrite guard.
 Changing the output repository does not rename running containers/local tags or
 move existing registry packages. Old release receipts belong to their original
 repository, commit and matrix; do not edit or reuse them for GHCR verification.
-The simple publishing workflow does not need a release identifier or candidate. TimescaleDB stable tags use the `-timescaledb` suffix (including `latest-timescaledb` for major 18); plain tags remain unchanged.
-Preserve earlier receipts if using the legacy workflow; test any newly published
-digest on both architectures before treating it as fully integration-verified. The previous development-image matrix is
+The simple publishing workflow needs no release identifier or candidate.
+TimescaleDB stable tags use the `-timescaledb` suffix (including
+`latest-timescaledb` for major 18); plain tags remain unchanged.
+Preserve earlier receipts if using the historical workflow. Direct stable
+publication **does not create a receipt**; record and retain the resulting
+registry digest independently. Test a published digest on both architectures
+before calling it runtime-verified. The previous development-image matrix is
 not evidence of GHCR authentication, publication or pull permissions.
 
 ## Before a release
@@ -100,7 +106,10 @@ The builder asserts the actual server version, and the runtime records installed
 Debian packages in `/usr/local/share/postgres-tools-packages.txt`. Preserve the
 release receipt and BuildKit provenance/SBOM with the released image.
 
-## Legacy candidate -> verify -> promote (optional; creates RC tags)
+## Historical candidate -> verify -> promote (optional; creates RC tags)
+
+This section documents old tooling for backward compatibility. The recommended
+current workflow is direct stable publishing above; no RC process is necessary.
 
 The following is a procedure, NOT an instruction to publish the first batch now.
 Use a new `YYYYMMDD.N` identifier for every attempt that creates a new candidate.
@@ -160,12 +169,19 @@ before attaching any existing database or backup volume.
 
 ## Deploy separately
 
+For a source that had TimescaleDB available but does not use it, follow the
+[portable migration runbook](PORTABLE_MIGRATION.md). A plain image cannot load
+`timescaledb` from `shared_preload_libraries`; check all database extension
+catalogs and use a new volume for the first plain-image restore test.
+
 A repository release never edits consumer Compose files. Inventory each existing
 cluster and database, installed extensions, preload settings, replication slots,
 image digest and volume layout before an upgrade. Restore-test an independent
 backup. Stop/restart services deliberately and verify application behavior.
 
 The old images installed TimescaleDB automatically in some initialized databases.
+The FIFOA optional TimescaleDB image provides the library but does **not**
+automatically create the extension in a new database.
 No production hypertable use does not prove the extension is absent. A plain
 image lacks its library; leaving `timescaledb` in `shared_preload_libraries` will
 prevent startup. Do not remove an installed extension with CASCADE as an automatic
