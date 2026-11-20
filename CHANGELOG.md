@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased — simple stable publishing (PR #4, not merged)
+## November 20, 2026 — direct stable images and migration documentation
+
+- Merge PR #4's simple direct publisher and PR #5's legacy managed
+  backup/restore compatibility and pinned TimescaleDB variants.
+- Enable PostgreSQL 15.20 / TimescaleDB 2.28.5 and PostgreSQL
+  16.16, 17.12, 18.7 / TimescaleDB 2.32.1.
+- Add `make publish-timescaledb` and `make publish-all` to publish
+  multiarchitecture stable tags directly, without mandatory RC steps.
+- Maintainer reports all four TimescaleDB variants passing the actual
+  disposable PostgreSQL integration suite on ARM64 and AMD64, and successful
+  publication of both plain and TimescaleDB variants. No blanket published
+  digest/runtime/security verification is claimed.
+- Record real 6.4 GB Atlas legacy-managed restore to FIFOA
+  `18.7-timescaledb`, with matching checksum and expected extension versions;
+  the source had no installed TimescaleDB extension.
+- Document the outstanding installed-but-unused TimescaleDB → plain-image
+  portable restore drill, supported on PostgreSQL 17/18, and the PG15/16
+  limitation; add `docs/PORTABLE_MIGRATION.md`.
+
+## Historical — simple stable publishing (PR #4, merged)
+
 
 - Add `make publish` for all four majors and `make publish-postgres-15|16|17|18`
   for one major; keep `make build-postgres-*` local-only.
@@ -10,10 +30,12 @@
   Legacy candidate/verify/promote commands remain in code for compatibility.
 - Keep `make push` as an image-publishing compatibility alias; Git operations
   are separate. No automated registry deletion or deployment is performed.
-- Add tests for stable tag selection. Maintainer reports 147 unit tests and
+- Add tests for stable tag selection. Maintainer reported 147 unit tests and
   `make pre-push` passing on `fix/simple-push-no-rc` on November 15/16, 2026.
-- No claim of new GHCR publication, post-push two-platform integration or
-  successful CI for this PR. PG 18.7 was promoted separately earlier.
+  That feature branch and PR are now merged; the test count is historical.
+- At the original PR #4 checkpoint, no new GHCR publication or post-push
+  two-platform integration was claimed. For the later publication reported
+  by the maintainer, see the November 20 entry above.
 
 ## Unreleased — startup-helper hardening
 
