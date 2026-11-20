@@ -30,8 +30,11 @@ tags, release identifiers or require confirmation flags. It does **not** run
 post-push per-architecture database integration tests or vulnerability scans;
 those are separate validation activities. Use `make build-postgres-18` for a
 local-only image. `make push` currently aliases image publishing, **not Git
-push**. Existing `:18.7`/`:18`/`:latest` tags were previously published; do
-not infer that 15–17 have been published yet.
+push**. As of November 20, 2026, the maintainer reports completing `make publish-all`
+for both plain and TimescaleDB variants of PostgreSQL 15–18. The final
+`18.7-timescaledb` OCI index was observed with AMD64 and ARM64 manifests.
+Reconfirm registry tags/digests before a new deployment; this record is not
+an independent per-digest runtime test.
 
 ## Start here
 
@@ -72,10 +75,15 @@ also updates `latest`. An earlier PostgreSQL 18.7 release has an immutable
 revision tag and an obsolete RC tag sharing its digest; do not delete that GHCR
 package version to remove the RC tag. Optional TimescaleDB releases
 use `ghcr.io/fifoa-labs/postgres:<version>-timescaledb`. There is no `-standard` suffix.
-A reviewed same-version rebuild can replace the normal `:18.7` tag; it gets a new
-digest and internal release receipt, not a new image family or PostgreSQL version.
+A reviewed same-version rebuild can replace the normal `:18.7` tag with a
+new digest, but does not create a different image family or server version.
+The direct publisher does **not** generate release receipts: capture important
+image digests separately for traceability and rollback.
 
-**TimescaleDB local builds are enabled** with pinned 2.28.5 for PostgreSQL 15 and 2.32.1 for PostgreSQL 16–18. Use `make build-timescaledb-18` and `make test-timescaledb-18` to validate locally. `make publish-timescaledb` publishes stable multiarch variants directly, without RC tags. Extension-bearing restore compatibility is a separate test; see [TimescaleDB](docs/TIMESCALEDB.md).
+**TimescaleDB local builds are enabled** with pinned 2.28.5 for PostgreSQL 15 and 2.32.1 for PostgreSQL 16–18. Use `make build-timescaledb-18` and `make test-timescaledb-18` to validate locally. `make publish-timescaledb` publishes stable multiarch variants directly, without RC tags. Image-specific startup and hypertable integration checks were performed on both
+architectures as reported by the maintainer; application-specific cross-image
+TimescaleDB restoration remains separate. See [TimescaleDB](docs/TIMESCALEDB.md)
+and the [portable migration runbook](docs/PORTABLE_MIGRATION.md).
 
 ## Registry and authentication
 
@@ -251,8 +259,16 @@ the identical versioned maintenance engine for managed archives. This FIFOA
 PostgreSQL major, source-extension compatibility, and exact database
 confirmation. See [operations](docs/OPERATIONS.md#interoperability-with-legacy-huydbuipostgres).
 
-A plain image cannot faithfully restore TimescaleDB-dependent backups. For
-unused TimescaleDB, an updated PostgreSQL 17/18 legacy source can create an
-opt-in portable export. Historical TimescaleDB SQL requires an explicit,
-verified source extension version on a compatible preloaded image; no version
-is guessed. Real cross-image restore tests remain a release gate.
+A plain image cannot faithfully restore TimescaleDB-dependent backups. The
+[portable migration runbook](docs/PORTABLE_MIGRATION.md) distinguishes an image
+that merely contains TimescaleDB from a database that has the extension
+installed or actually uses hypertables/jobs. PostgreSQL 17/18 support a guarded
+`backup --portable` export when an installed TimescaleDB extension is unused;
+PostgreSQL 15/16 do not support that exclusion. Historical SQL containing the
+extension requires its exact source version on a compatible preloaded target.
+
+A real ~6.4 GB Atlas managed backup from `huydbui/postgres:18.7` was restored
+successfully into FIFOA `18.7-timescaledb` on November 20, 2026 (no
+TimescaleDB extension in the source database). This does **not** yet validate
+a restored portable export into a **plain** image, or legacy hypertable data.
+See [Validation](docs/VALIDATION.md).
