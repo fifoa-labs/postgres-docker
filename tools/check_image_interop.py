@@ -91,8 +91,12 @@ def main() -> int:
     containers = [f"pg-compat-source-{identifier}", f"pg-compat-target-{identifier}"]
     with tempfile.TemporaryDirectory(prefix="pg-image-compat-") as temporary:
         root = Path(temporary)
+        # Disposable bind mounts must be traversable by the PostgreSQL UID
+        # inside Docker Desktop/Linux containers, not just the host user.
+        root.chmod(0o711)
         backups = root / "backups"
-        backups.mkdir(mode=0o700)
+        backups.mkdir(mode=0o777)
+        backups.chmod(0o777)
         credentials = root / "postgres.env"
         credentials.write_text(
             "POSTGRES_USER=compat_admin\n"
