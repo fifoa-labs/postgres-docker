@@ -13,7 +13,10 @@ From a clean checkout with Docker logged into GHCR, run `make publish` to build
 and publish all supported PostgreSQL majors (15, 16, 17, 18) for AMD64 and
 ARM64 directly to their stable version and major tags. `latest` is updated
 only for the default major (18). To publish one major, run
-`make publish-postgres-16`. `make publish-timescaledb` publishes all four TimescaleDB variants and `make publish-all` publishes both image families. `make publish-timescaledb-18` publishes only the PostgreSQL 18 TimescaleDB variant. No RC tags, release IDs, or confirmation flags are
+`make publish-postgres-16`. `make publish-timescaledb` publishes all four
+TimescaleDB variants; `make publish-all` publishes both image families.
+`make publish-timescaledb-18` publishes only PostgreSQL 18 with TimescaleDB.
+No RC tags, release IDs, or confirmation flags are
 created or required. The command runs repository checks and unit tests before
 building and stops on failure. It inspects the resulting registry manifest,
 but does not replace per-architecture runtime integration testing or security
