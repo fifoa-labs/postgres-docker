@@ -20,6 +20,8 @@ help: ## Show the workflow and commands.
 	  'make test-postgres-18               Disposable Docker integration tests for that local image' \
 	  'make build-postgres-15|16|17|18     Same interface for every supported major' \
 	  'make publish                      Publish all PostgreSQL majors directly to stable tags' \
+	  'make publish-timescaledb          Publish all TimescaleDB variants directly to stable tags' \
+	  'make publish-all                  Publish both plain and TimescaleDB variants' \
 	  'make publish-postgres-16          Publish only PostgreSQL 16 directly to stable tags' \
 	  'make build-timescaledb-18           Optional variant; compatibility-gated' \
 	  'make check-branch / check-git-diff / check-compose  Individual safeguards' \
@@ -65,6 +67,16 @@ publish: ## Publish all stable multi-arch images directly, without RC tags.
 
 publish-postgres-%: ## Publish a specific PostgreSQL major directly to stable tags.
 	$(PYTHON) tools/images.py push --major $* --variant postgres
+
+publish-timescaledb: ## Publish all TimescaleDB majors directly to stable multiarch tags.
+	$(PYTHON) tools/images.py push --all --variant timescaledb
+
+publish-timescaledb-%: ## Publish one TimescaleDB major directly to stable tags.
+	$(PYTHON) tools/images.py push --major $* --variant timescaledb
+
+publish-all: ## Publish plain and TimescaleDB images for all majors.
+	$(PYTHON) tools/images.py push --all --variant postgres
+	$(PYTHON) tools/images.py push --all --variant timescaledb
 
 push: ## Backward-compatible alias for image publishing.
 	$(PYTHON) tools/images.py push --major $(PG_MAJOR) --variant postgres $(if $(filter command line,$(origin PG_MAJOR)),,--all)
